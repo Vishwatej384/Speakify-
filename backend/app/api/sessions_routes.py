@@ -153,6 +153,11 @@ async def create_session(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     settings = get_settings()
+    if settings.deployment_mode == "demo" and payload.recording_consent:
+        raise HTTPException(
+            status_code=403,
+            detail="Public Demo Mode: persistent audio recording storage is disabled. Run Speakify locally for full recording mode.",
+        )
     room_code = generate_room_code() if payload.create_room else None
     rec_path = (
         str(settings.recordings_dir / f"{uuid.uuid4()}.wav")
@@ -688,6 +693,11 @@ async def upload_audio_file(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     settings = get_settings()
+    if settings.deployment_mode == "demo":
+        raise HTTPException(
+            status_code=403,
+            detail="Public Demo Mode: audio file uploads are disabled on shared demos. Run Speakify locally to upload recordings.",
+        )
     filename = file.filename or "audio.wav"
     ext = Path(filename).suffix.lower()
     if ext not in ALLOWED_AUDIO_EXTENSIONS:

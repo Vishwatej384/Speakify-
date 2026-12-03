@@ -17,8 +17,14 @@ jobs:
         run: |
           pip install --upgrade pip
           pip install -r backend/requirements.txt
+      - name: Security dependency audit (pip-audit)
+        run: pip-audit --desc
       - name: Lint with Ruff
         run: cd backend && ruff check app tests
+      - name: Verify Alembic migration schema cleanly applies
+        run: |
+          cd backend
+          SPEAKIFY_DATABASE_URL="sqlite+aiosqlite:///$(mktemp -u /tmp/speakify_ci_XXXX.db)" alembic upgrade head
       - name: Run Pytest suite
         run: cd backend && pytest -v
 
@@ -29,9 +35,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install & Test Frontend
+      - name: Install, Typecheck, Lint & Test Frontend
         run: |
           cd frontend
           npm ci
+          npx tsc -b --noEmit
+          npm run lint
           npm run build
-          npm test
+          npm test -- --run

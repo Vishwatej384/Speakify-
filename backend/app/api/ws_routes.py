@@ -20,6 +20,7 @@ from app.database.models import SpeechSession, TranscriptSegment, VocabularyTerm
 from app.diarization.diarizer import OnlineSpeakerDiarizer
 from app.services.auth import decode_access_token
 from app.services.rooms import get_room_manager
+from app.services.security import ws_ticket_store
 from app.speech.adaptive_engine import AdaptiveInferenceEngine, EmittedCaption
 from app.speech.transcriber import get_shared_whisper_engine
 from app.translation.translator import get_translator
@@ -45,16 +46,25 @@ async def live_transcribe_ws(websocket: WebSocket, session_id: str) -> None:
         await websocket.close(code=1008, reason="Origin not allowed")
         return
 
+    ticket = websocket.query_params.get("ticket")
     token = websocket.query_params.get("token")
-    if not token:
-        await websocket.close(code=1008, reason="Authentication token required")
-        return
-
-    try:
-        payload = decode_access_token(token)
-        user_id = str(payload.get("sub", ""))
-    except Exception:
-        await websocket.close(code=1008, reason="Invalid token")
+    user_id = ""
+    if ticket:
+        ticket_meta = ws_ticket_store.consume(ticket, scope="transcribe", resource_id=session_id)
+        if not ticket_meta:
+            await websocket.close(code=1008, reason="Invalid or expired WebSocket ticket")
+            return
+        user_id = str(ticket_meta.get("user_id", ""))
+    elif token:
+        logger.debug("WebSocket session=%s using legacy ?token= query authentication", session_id)
+        try:
+            payload = decode_access_token(token)
+            user_id = str(payload.get("sub", ""))
+        except Exception:
+            await websocket.close(code=1008, reason="Invalid token")
+            return
+    else:
+        await websocket.close(code=1008, reason="WebSocket ticket or token required")
         return
 
     factory = get_session_factory()
@@ -437,10 +447,14 @@ async def live_room_ws(websocket: WebSocket, room_code: str) -> None:
     if role not in ("host", "participant", "readonly"):
         role = "readonly"
     if role == "host":
-        # Verify caller owns this room before granting host role
+        # Verify caller owns this room before granting host role (ticket preferred, JWT fallback)
+        ticket = websocket.query_params.get("ticket")
         token = websocket.query_params.get("token")
         authorized_host = False
-        if token:
+        if ticket:
+            meta = ws_ticket_store.consume(ticket, scope="room", resource_id=room_code)
+            authorized_host = bool(meta and str(meta.get("user_id", "")) == room.host_user_id)
+        elif token:
             try:
                 p = decode_access_token(token)
                 authorized_host = str(p.get("sub", "")) == room.host_user_id

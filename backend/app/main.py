@@ -104,11 +104,47 @@ app.include_router(ws_routes.router)
 async def health_check() -> dict:
     hw = detect_hardware()
     engine = get_shared_whisper_engine()
+    cfg = get_settings()
     return {
         "status": "ok",
         "version": __version__,
+        "deployment_mode": cfg.deployment_mode,
         "asr_backend": engine.backend,
         "asr_model": engine.model_size,
         "asr_loaded": engine.is_loaded,
+        "hardware": hw.cpu_brand,
+    }
+
+
+@app.get("/api/ready")
+async def readiness_check() -> dict:
+    """Readiness probe verifying database connectivity, storage dirs, and ASR readiness."""
+    from fastapi import HTTPException
+    from sqlalchemy import text
+
+    cfg = get_settings()
+    hw = detect_hardware()
+    engine = get_shared_whisper_engine()
+    db_ok = False
+    try:
+        factory = get_session_factory()
+        async with factory() as db:
+            await db.execute(text("SELECT 1"))
+            db_ok = True
+    except Exception as exc:
+        logger.warning("Readiness DB check failed: %s", exc)
+        raise HTTPException(status_code=503, detail="Database not ready") from exc
+
+    return {
+        "status": "ready",
+        "version": __version__,
+        "deployment_mode": cfg.deployment_mode,
+        "database": "ok" if db_ok else "error",
+        "database_dialect": "sqlite" if cfg.database_url.startswith("sqlite") else "postgresql",
+        "asr": {
+            "backend": engine.backend,
+            "model": engine.model_size,
+            "loaded": engine.is_loaded,
+        },
         "hardware": hw.cpu_brand,
     }

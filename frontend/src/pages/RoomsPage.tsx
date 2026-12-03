@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { Copy, Globe, Radio, RefreshCw, Users, Wifi, WifiOff } from 'lucide-react'
-import { apiRequest, getWsBaseUrl } from '@/services/api'
+import { apiRequest, getWsBaseUrl, issueWsTicket } from '@/services/api'
 import { useAuth } from '@/stores/AuthContext'
 import { useToast } from '@/components/Toast'
 import type { SpeechSession, TranscriptSegment } from '@/types'
@@ -82,16 +82,25 @@ export const RoomsPage: React.FC = () => {
     }
   }
 
-  const handleJoinRoom = (e?: React.FormEvent) => {
+  const handleJoinRoom = async (e?: React.FormEvent) => {
     e?.preventDefault()
     if (!joinCode.trim()) return
     wsRef.current?.close()
     setRoomStatus('connecting')
 
     const code = joinCode.trim().toUpperCase()
+    let ticketParam = ''
+    if (role === 'host') {
+      try {
+        const ticket = await issueWsTicket('room', code)
+        ticketParam = `&ticket=${encodeURIComponent(ticket)}`
+      } catch {
+        // Fallback to non-host viewer if host ticket cannot be issued
+      }
+    }
     const wsUrl = `${getWsBaseUrl()}/ws/rooms/${code}?name=${encodeURIComponent(
       displayName || 'Viewer'
-    )}&role=${role}&translation=${encodeURIComponent(viewerTranslation)}`
+    )}&role=${role}&translation=${encodeURIComponent(viewerTranslation)}${ticketParam}`
     const ws = new WebSocket(wsUrl)
     wsRef.current = ws
 

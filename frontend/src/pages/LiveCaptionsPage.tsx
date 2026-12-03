@@ -25,7 +25,7 @@ import { MicDiagnosticsModal } from '@/components/MicDiagnosticsModal'
 import { SessionSetupModal, type SessionConfigState } from '@/components/SessionSetupModal'
 import { useToast } from '@/components/Toast'
 import { useAudioStream } from '@/hooks/useAudioStream'
-import { apiRequest, getStoredToken, getWsBaseUrl } from '@/services/api'
+import { apiRequest, getWsBaseUrl, issueWsTicket } from '@/services/api'
 import { useAuth } from '@/stores/AuthContext'
 import type { AudioMetrics, EngineTelemetry, SpeechSession, TranscriptSegment } from '@/types'
 
@@ -219,8 +219,8 @@ export const LiveCaptionsPage: React.FC = () => {
       setPartialCaption('')
       setDurationSec(0)
 
-      const token = getStoredToken()
-      const wsUrl = `${getWsBaseUrl()}/ws/transcribe/${created.session.id}?token=${encodeURIComponent(token || '')}`
+      const wsTicket = await issueWsTicket('transcribe', created.session.id)
+      const wsUrl = `${getWsBaseUrl()}/ws/transcribe/${created.session.id}?ticket=${encodeURIComponent(wsTicket)}`
       const ws = new WebSocket(wsUrl)
       ws.binaryType = 'arraybuffer'
       wsRef.current = ws

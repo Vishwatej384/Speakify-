@@ -347,8 +347,9 @@ export const AuthPage: React.FC = () => {
             </form>
 
             <p className="mt-5 text-[11px] text-center text-[var(--text-secondary)] leading-relaxed">
-              Accounts are stored locally in your encrypted-hash SQLite workspace. Microphone
-              capture & audio recording always require your explicit consent.
+              Passwords are salted &amp; hashed with bcrypt in a local SQLite workspace (files stay on
+              disk without transparent DB encryption unless host disk encryption is enabled).
+              Microphone capture &amp; recording always require explicit consent.
             </p>
           </div>
         </section>

@@ -33,9 +33,27 @@ from app.services.auth import (
     hash_password,
     verify_password,
 )
-from app.services.security import rate_limit_auth
+from app.services.security import rate_limit_auth, ws_ticket_store
 
 router = APIRouter(prefix="/api", tags=["auth-privacy"])
+
+
+@router.post("/auth/ws-ticket")
+async def issue_ws_ticket(
+    scope: str = "transcribe",
+    resource_id: str | None = None,
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    """Issue a short-lived (60s), single-use WebSocket/media ticket so JWTs stay out of URLs."""
+    allowed_scopes = {"transcribe", "room", "media"}
+    clean_scope = scope if scope in allowed_scopes else "transcribe"
+    ticket, ttl = ws_ticket_store.issue(
+        current_user.id,
+        scope=clean_scope,
+        resource_id=resource_id,
+        ttl_seconds=60,
+    )
+    return {"ticket": ticket, "expires_in_sec": ttl, "scope": clean_scope}
 
 
 @router.post("/auth/signup", status_code=status.HTTP_201_CREATED, dependencies=[Depends(rate_limit_auth)])

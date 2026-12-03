@@ -21,6 +21,12 @@ export function setStoredToken(token: string | null): void {
   }
 }
 
+export function getApiBaseUrl(): string {
+  const configured = import.meta.env.VITE_API_BASE_URL as string | undefined
+  if (!configured) return ''
+  return configured.replace(/\/+$/, '')
+}
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit = {}
@@ -35,7 +41,10 @@ export async function apiRequest<T>(
     headers.set('Authorization', `Bearer ${token}`)
   }
 
-  const res = await fetch(path, {
+  const baseUrl = getApiBaseUrl()
+  const url = path.startsWith('http://') || path.startsWith('https://') ? path : `${baseUrl}${path}`
+
+  const res = await fetch(url, {
     ...options,
     headers,
   })
@@ -59,7 +68,25 @@ export async function apiRequest<T>(
   return (await res.json()) as T
 }
 
+export async function issueWsTicket(
+  scope: 'transcribe' | 'room' | 'media',
+  resourceId?: string
+): Promise<string> {
+  const params = new URLSearchParams({ scope })
+  if (resourceId) params.set('resource_id', resourceId)
+  const res = await apiRequest<{ ticket: string }>(`/api/auth/ws-ticket?${params.toString()}`, {
+    method: 'POST',
+  })
+  return res.ticket
+}
+
 export function getWsBaseUrl(): string {
+  const configured = import.meta.env.VITE_WS_BASE_URL as string | undefined
+  if (configured) return configured.replace(/\/+$/, '')
+  const apiBase = getApiBaseUrl()
+  if (apiBase) {
+    return apiBase.replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://')
+  }
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   return `${proto}//${window.location.host}`
 }

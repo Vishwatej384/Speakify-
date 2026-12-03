@@ -1,0 +1,23 @@
+# Speakify HTTPS + WebSocket Reverse Proxy (Caddy 2)
+# Usage: Replace speakify.example.org with your domain (or :80 for local LAN HTTP).
+
+speakify.example.org {
+    encode gzip zstd
+
+    @backend {
+        path /api/* /ws/* /docs /openapi.json
+    }
+
+    handle @backend {
+        reverse_proxy 127.0.0.1:8000 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+
+    handle {
+        root * /var/www/speakify/dist
+        try_files {path} /index.html
+        file_server
+    }
+}

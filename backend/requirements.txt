@@ -9,11 +9,14 @@ pydantic-settings>=2.5.0
 # Database
 sqlalchemy>=2.0.35,<3.0.0
 aiosqlite>=0.20.0
+asyncpg>=0.30.0
+alembic>=1.14.0
 greenlet>=3.1.0
 
 # Security & Auth
-python-jose[cryptography]>=3.3.0
+PyJWT[crypto]>=2.10.0
 bcrypt>=4.2.0
+pip-audit>=2.9.0
 
 # Speech Recognition, VAD & Audio Processing
 faster-whisper>=1.1.0

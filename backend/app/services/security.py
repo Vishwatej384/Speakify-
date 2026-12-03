@@ -89,3 +89,60 @@ def rate_limit_expensive(request: Request) -> None:
         return
     client_ip = request.client.host if request.client else "unknown"
     expensive_rate_limiter.check(f"exp:{client_ip}:{request.url.path}")
+
+
+class WebSocketTicketStore:
+    """Short-lived, single-use connection tickets so long-lived JWTs stay out of WS URLs."""
+
+    def __init__(self, default_ttl_seconds: int = 60) -> None:
+        self.default_ttl_seconds = default_ttl_seconds
+        self._tickets: dict[str, dict] = {}
+
+    def _purge_expired(self, now: float) -> None:
+        expired = [tok for tok, meta in self._tickets.items() if meta["expires_at"] <= now]
+        for tok in expired:
+            del self._tickets[tok]
+
+    def issue(
+        self,
+        user_id: str,
+        *,
+        scope: str = "transcribe",
+        resource_id: str | None = None,
+        ttl_seconds: int | None = None,
+    ) -> tuple[str, int]:
+        now = time.monotonic()
+        self._purge_expired(now)
+        ttl = ttl_seconds or self.default_ttl_seconds
+        ticket = secrets.token_urlsafe(32)
+        self._tickets[ticket] = {
+            "user_id": user_id,
+            "scope": scope,
+            "resource_id": resource_id,
+            "expires_at": now + ttl,
+        }
+        return ticket, ttl
+
+    def consume(
+        self,
+        ticket: str,
+        *,
+        scope: str | None = None,
+        resource_id: str | None = None,
+    ) -> dict | None:
+        now = time.monotonic()
+        self._purge_expired(now)
+        meta = self._tickets.pop(ticket, None)
+        if not meta or meta["expires_at"] <= now:
+            return None
+        if scope and meta["scope"] != scope:
+            return None
+        if resource_id and meta["resource_id"] and meta["resource_id"] != resource_id:
+            return None
+        return meta
+
+    def reset(self) -> None:
+        self._tickets.clear()
+
+
+ws_ticket_store = WebSocketTicketStore(default_ttl_seconds=60)
