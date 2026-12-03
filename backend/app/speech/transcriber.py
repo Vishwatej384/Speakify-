@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import threading
 import time
 from dataclasses import asdict, dataclass
@@ -42,6 +43,43 @@ class TranscriptionResult:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+def _collapse_repetition_loops(text: str) -> tuple[str, bool]:
+    """Collapse pathological Whisper decoder word or character/syllable repetition loops."""
+    loop_found = False
+    # Collapse >=4 repeated 1-to-4 char sequences inside single tokens (e.g. 'లిలిలిలిలి...')
+    collapsed_chars, char_subs = re.subn(r"([^\s]{1,4})\1{3,}", r"\1", text)
+    if char_subs > 0:
+        text = collapsed_chars
+        loop_found = True
+
+    tokens = text.split()
+    if len(tokens) < 6:
+        return text, loop_found
+    for n in (1, 2):
+        i = 0
+        out: list[str] = []
+        ngram_loop = False
+        while i < len(tokens):
+            gram = tokens[i : i + n]
+            count = 1
+            while (
+                i + (count + 1) * n <= len(tokens)
+                and tokens[i + count * n : i + (count + 1) * n] == gram
+            ):
+                count += 1
+            if count >= 4:
+                out.extend(gram)
+                i += count * n
+                ngram_loop = True
+            else:
+                out.append(tokens[i])
+                i += 1
+        if ngram_loop:
+            return " ".join(out), True
+        tokens = out
+    return text, loop_found
 
 
 def calibrate_confidence(avg_logprob: float, snr_db: float, no_speech_prob: float) -> float:
@@ -133,7 +171,16 @@ class WhisperEngine:
             if self.backend == "faster-whisper":
                 self._ensure_faster_whisper()
             else:
-                import mlx_whisper  # noqa: F401
+                import mlx_whisper
+
+                repo = MLX_MODEL_MAP.get(self.model_size, f"mlx-community/whisper-{self.model_size}-mlx")
+                with self._lock:
+                    mlx_whisper.transcribe(
+                        np.zeros(3200, dtype=np.float32),
+                        path_or_hf_repo=repo,
+                        task="transcribe",
+                        condition_on_previous_text=False,
+                    )
                 self._model_ready = True
             self._last_error = None
             return {
@@ -221,7 +268,12 @@ class WhisperEngine:
             beam_size=beam_size,
             word_timestamps=True,
             vad_filter=False,
-            condition_on_previous_text=True,
+            condition_on_previous_text=(requested_lang != "auto"),
+            compression_ratio_threshold=2.2,
+            log_prob_threshold=-1.0,
+            no_speech_threshold=0.6,
+            repetition_penalty=1.1,
+            no_repeat_ngram_size=3,
             initial_prompt=initial_prompt,
         )
 
@@ -248,9 +300,12 @@ class WhisperEngine:
                     )
 
         full_text = " ".join(texts).strip()
+        full_text, had_loop = _collapse_repetition_loops(full_text)
         mean_logprob = sum(logprobs) / len(logprobs) if logprobs else -1.5
         mean_no_speech = sum(no_speech_probs) / len(no_speech_probs) if no_speech_probs else 0.2
         confidence = calibrate_confidence(mean_logprob, snr_db, mean_no_speech)
+        if had_loop:
+            confidence = round(min(confidence, 0.45), 3)
 
         raw_lang = getattr(info, "language", None) or "en"
         raw_lang_prob = float(getattr(info, "language_probability", 0.7))
@@ -294,11 +349,16 @@ class WhisperEngine:
                 task="transcribe",
                 language=lang_arg,
                 word_timestamps=True,
+                condition_on_previous_text=(requested_lang != "auto"),
+                compression_ratio_threshold=2.2,
+                logprob_threshold=-1.0,
+                no_speech_threshold=0.6,
                 initial_prompt=initial_prompt,
             )
             self._model_ready = True
 
         full_text = str(result.get("text", "")).strip()
+        full_text, had_loop = _collapse_repetition_loops(full_text)
         segs = result.get("segments", []) or []
         words_out: list[dict] = []
         logprobs: list[float] = []
@@ -320,6 +380,8 @@ class WhisperEngine:
         mean_logprob = sum(logprobs) / len(logprobs) if logprobs else -0.6
         mean_no_speech = sum(no_speech_probs) / len(no_speech_probs) if no_speech_probs else 0.1
         confidence = calibrate_confidence(mean_logprob, snr_db, mean_no_speech)
+        if had_loop:
+            confidence = round(min(confidence, 0.45), 3)
         raw_lang = str(result.get("language", "en"))
         resolved_lang, lang_conf, lang_uncertain, code_switched = evaluate_language_certainty(
             full_text, raw_lang, 0.85 if full_text else 0.3, requested_lang

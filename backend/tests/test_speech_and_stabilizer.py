@@ -8,7 +8,17 @@ from app.speech.language_utils import (
     extract_critical_entities,
 )
 from app.speech.stabilizer import TranscriptStabilizer
-from app.speech.transcriber import calibrate_confidence
+from app.speech.transcriber import _collapse_repetition_loops, calibrate_confidence
+
+
+def test_collapse_repetition_loops() -> None:
+    text, looped = _collapse_repetition_loops("The demo is on Friday వార్లిలిలిలిలిలిలిలిలి")
+    assert looped is True
+    assert len(text) < 40
+
+    phrase_text, phrase_looped = _collapse_repetition_loops("వారం వారం వారం వారం వారం వారం")
+    assert phrase_looped is True
+    assert phrase_text == "వారం"
 
 
 def test_transcript_stabilizer_deduplicates_overlap() -> None:

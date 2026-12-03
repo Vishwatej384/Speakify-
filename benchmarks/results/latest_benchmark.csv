@@ -1,6 +1,16 @@
-name,wer,cer,critical_info_accuracy,median_latency_ms,p95_latency_ms,rtf,hypothesis
-fixed_clean,0.4375,0.1609,0.75,469.56,1277.45,0.233,The demo is on Friday at 4pm. P.M. to Haas. Complete the back. and API before Thursday evening. .
-adaptive_clean,0.4375,0.2414,0.75,533.96,817.48,0.2914,The demo is on Friday at 4 p.m. Teha's. Complete the back end API with... and API before Thursday evening.
-noisy_raw_ns_off,0.6875,0.4138,0.5,1674.07,2703.5,0.5937,"The demo is on Friday at 4 p.m. at a 4 p.m. Teha, complete the back end api to 4 p.m."
-noisy_ns_on,0.5625,0.2414,0.75,554.9,1921.65,0.6065,"The demo is on Friday at 4 p.m. to hot, complete the back end api to f- and API before Thursday evening."
-vocab_enabled,0.375,0.2184,0.5,521.56,1925.07,0.8809,"The demo is on Friday at 4 p.m. to hot, complete the backend API to 4 p.m. evening."
+name,wer,raw_wer,cer,critical_info_accuracy,der,median_inference_ms,p95_inference_ms,median_e2e_ms,p95_e2e_ms,rtf,hypothesis
+mlx_tiny_en_fixed,0.0625,0.25,0.0595,1.0,,93.59,877.72,130.5,1016.07,0.2351,"The demo is on Friday at 4pm. Headhaas, complete the backend API. Before Thursday evening."
+mlx_tiny_en_adaptive,0.0,0.1875,0.0,1.0,,104.62,125.61,196.6,221.89,0.0696,"The demo is on Friday at 4pm Tejas, complete the backend API. before Thursday evening."
+mlx_tiny_te_en_adaptive,0.6,0.6,0.6818,1.0,,295.91,483.34,392.08,545.71,0.1261,"The demo is on Friday. Video, Video, Guruvaram, Saiyan Traniki, Pampistanum."
+mlx_base_en_fixed,1.0625,1.125,1.0119,1.0,,571.38,1639.44,618.0,1679.87,0.4522,The demo is on Friday at 4 p.m. Tap darkness higher than telehealth for WHAt glue gun adjust feel gym HD holds battery width allowing API before Thursday evening.
+mlx_base_en_adaptive,0.875,1.0,0.7857,1.0,,293.71,412.79,417.9,462.58,0.1467,"The demo is on Friday at 4 p.m. Tejas, complete the backend API. 4 Thursday evening. The demo is on Friday at 4 p.m. Tejas, complete the backend API."
+mlx_base_te_en_adaptive,0.7,0.7,0.6515,1.0,,937.72,1617.62,1092.37,1687.58,0.3482,"The demo is on Friday. Video, I am Guru Varam Saiyantraniki Pampistanu."
+mlx_small_en_fixed,0.0625,0.1875,0.0357,1.0,,470.74,1074.0,515.3,1125.44,0.3873,"The demo is on Friday at 4pm to... Tejas, complete the backend API. before Thursday evening."
+mlx_small_en_adaptive,0.0,0.125,0.0,1.0,,687.05,857.66,1204.76,1324.32,0.4182,The demo is on Friday at 4 p.m. Tejas. Complete the backend API before Thursday evening.
+mlx_small_noisy6db_ns_off,0.3125,0.4375,0.1667,1.0,,703.66,896.73,1207.78,1402.24,0.417,"The demo is on Friday at 4pm Tejas, complete the backend API. The API is at 4 Thursday evening."
+mlx_small_noisy6db_ns_on,0.3125,0.375,0.1667,1.0,,715.57,890.46,1395.7,1691.25,0.4819,"The demo is on Friday at 4 PM Tejas, complete the backend API. The API is at 4 Thursday evening."
+mlx_small_multispeaker_der,0.0455,0.1364,0.0292,1.0,0.0,486.52,833.55,1032.4,1298.39,0.3245,"Good afternoon everyone, let us finalize the API deadline for Friday. Sure, I will share the accessibility checklist before 5pm tomorrow."
+mlx_small_te_en_adaptive,0.6,0.7,0.7424,1.0,,2522.34,4239.01,3208.0,4910.18,1.0181,"The demo is on Friday The video, nhenu Guruvaram Sanyanthranikki Pampisthanu."
+mlx_large-v3-turbo_en_fixed,0.0,0.1875,0.0,1.0,,2186.44,3260.17,2235.85,3311.13,1.3643,"The demo is on Friday at 4pm Tejas, Complete the backend API. Before Thursday evening."
+mlx_large-v3-turbo_en_adaptive,0.0,0.1875,0.0,1.0,,3299.59,4304.24,4439.13,4480.29,1.5369,The demo is on Friday at 4pm Tejas Complete the backend API before Thursday evening.
+mlx_large-v3-turbo_te_en_adaptive,0.1,0.2,0.0909,1.0,,5363.11,7173.64,7037.12,7408.7,2.2295,The demo is on Friday Video నేను గురువారం సాయంత్రానికి పంపిస్తాను.

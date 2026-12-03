@@ -9,7 +9,17 @@ from rapidfuzz import fuzz
 
 
 def _norm_token(token: str) -> str:
-    return re.sub(r"[^\w\u0C00-\u0C7F\u0900-\u097F\u0B80-\u0BFF]+", "", token.lower())
+    cleaned = token.lower().replace(".", "")
+    cleaned = re.sub(r"^(pm|am)$", r"\1", cleaned)
+    return re.sub(r"[^\w\u0C00-\u0C7F\u0900-\u097F\u0B80-\u0BFF]+", "", cleaned)
+
+
+def _normalize_for_compare(tokens: list[str]) -> list[str]:
+    """Normalize split compounds like '4 p.m.' / '4pm' and 'back end' / 'backend'."""
+    joined = " ".join(_norm_token(t) for t in tokens if _norm_token(t))
+    joined = re.sub(r"\b(\d+)\s+(pm|am)\b", r"\1\2", joined)
+    joined = joined.replace("back end", "backend")
+    return joined.split()
 
 
 @dataclass
@@ -90,7 +100,7 @@ class TranscriptStabilizer:
         if not self._committed_norm or not norm_tokens:
             return candidate, 0
 
-        max_k = min(len(self._committed_norm), len(norm_tokens), 18)
+        max_k = min(len(self._committed_norm), len(norm_tokens), 20)
         best_k = 0
         for k in range(max_k, 0, -1):
             tail = self._committed_norm[-k:]
@@ -98,12 +108,17 @@ class TranscriptStabilizer:
             if tail == head:
                 best_k = k
                 break
-            if k >= 3:
-                sim = fuzz.ratio(" ".join(tail), " ".join(head))
-                if sim >= 88.0:
+            if k >= 2:
+                tail_str = " ".join(_normalize_for_compare(tail))
+                head_str = " ".join(_normalize_for_compare(head))
+                if tail_str == head_str or fuzz.ratio(tail_str, head_str) >= 85.0:
                     best_k = k
                     break
 
         if best_k == len(tokens):
             return "", best_k
         return " ".join(tokens[best_k:]), best_k
+
+    def context_prompt(self, max_tokens: int = 14) -> str:
+        """Return recent committed tokens for ASR condition-on-previous prompt."""
+        return " ".join(self._committed_tokens[-max_tokens:])

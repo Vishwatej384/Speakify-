@@ -339,9 +339,13 @@ export const LiveCaptionsPage: React.FC = () => {
             )}
           </div>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-            Duration: <span className="font-mono">{fmtDuration(durationSec)}</span> · Latency:{' '}
+            Duration: <span className="font-mono">{fmtDuration(durationSec)}</span> · ASR Inference:{' '}
             <span className="font-mono">
               {telemetry ? `${telemetry.last_inference_ms} ms` : '—'}
+            </span>{' '}
+            · E2E Caption:{' '}
+            <span className="font-mono">
+              {telemetry?.last_e2e_latency_ms != null ? `${telemetry.last_e2e_latency_ms} ms` : '—'}
             </span>{' '}
             · Audio SNR:{' '}
             <span className="font-mono">

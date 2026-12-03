@@ -171,7 +171,9 @@ async def live_transcribe_ws(websocket: WebSocket, session_id: str) -> None:
                 "code_switched": cap.code_switched,
                 "confidence": cap.confidence,
                 "inference_mode": cap.inference_mode,
+                "preprocessing_ms": cap.preprocessing_ms,
                 "inference_ms": cap.inference_ms,
+                "e2e_latency_ms": cap.e2e_latency_ms,
                 "overlapping_speech": cap.overlapping_speech,
             }
             await send_safe(partial_payload)
@@ -238,7 +240,9 @@ async def live_transcribe_ws(websocket: WebSocket, session_id: str) -> None:
             "entities": cap.entities,
             "words": cap.words,
             "inference_mode": cap.inference_mode,
+            "preprocessing_ms": cap.preprocessing_ms,
             "inference_ms": cap.inference_ms,
+            "e2e_latency_ms": cap.e2e_latency_ms,
             "snr_db": cap.snr_db,
             "reprocessed": cap.reprocessed,
         }
@@ -265,6 +269,7 @@ async def live_transcribe_ws(websocket: WebSocket, session_id: str) -> None:
                     chunk.start_time,
                     chunk.end_time,
                     queue_depth=audio_queue.depth,
+                    chunk_received_monotonic=chunk.received_monotonic,
                 )
                 await send_safe(
                     {
@@ -402,6 +407,18 @@ async def live_room_ws(websocket: WebSocket, room_code: str) -> None:
     role = websocket.query_params.get("role", "readonly")
     if role not in ("host", "participant", "readonly"):
         role = "readonly"
+    if role == "host":
+        # Verify caller owns this room before granting host role
+        token = websocket.query_params.get("token")
+        authorized_host = False
+        if token:
+            try:
+                p = decode_access_token(token)
+                authorized_host = str(p.get("sub", "")) == room.host_user_id
+            except Exception:
+                authorized_host = False
+        if not authorized_host:
+            role = "readonly"
     pref_translation = websocket.query_params.get("translation") or None
 
     await websocket.accept()

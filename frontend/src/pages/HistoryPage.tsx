@@ -34,6 +34,8 @@ export const HistoryPage: React.FC<HistoryProps> = ({ initialSessionId }) => {
   const [renamingTitle, setRenamingTitle] = useState(false)
   const [titleDraft, setTitleDraft] = useState('')
   const [busyAI, setBusyAI] = useState(false)
+  const [spkKey, setSpkKey] = useState('Speaker 1')
+  const [spkName, setSpkName] = useState('')
 
   const audioRef = useRef<HTMLAudioElement | null>(null)
 
@@ -162,6 +164,18 @@ export const HistoryPage: React.FC<HistoryProps> = ({ initialSessionId }) => {
       segments: detail.segments.map((s) => (s.id === segId ? res.segment : s)),
     })
     notify('Transcript segment updated', 'success')
+  }
+
+  const handleRenameSpeaker = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!detail || !spkName.trim()) return
+    await apiRequest(`/api/sessions/${detail.session.id}/speakers`, {
+      method: 'POST',
+      body: JSON.stringify({ speaker_key: spkKey, display_name: spkName.trim() }),
+    })
+    notify(`Renamed ${spkKey} to ${spkName.trim()}`, 'success')
+    setSpkName('')
+    await fetchDetail(detail.session.id)
   }
 
   const jumpAudio = (timeSec: number) => {
@@ -315,21 +329,51 @@ export const HistoryPage: React.FC<HistoryProps> = ({ initialSessionId }) => {
                 </div>
               </div>
 
-              {/* Export Bar */}
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="inline-flex items-center gap-1 text-[var(--text-secondary)] mr-1">
-                  <Download className="h-3.5 w-3.5" /> Export:
-                </span>
-                {(['txt', 'csv', 'json', 'pdf', 'srt', 'vtt'] as const).map((fmt) => (
-                  <button
-                    key={fmt}
-                    type="button"
-                    onClick={() => void handleExport(fmt)}
-                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] hover:border-violet-500 px-2.5 py-1 font-mono uppercase text-[11px]"
+              {/* Export Bar + Speaker Rename */}
+              <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 text-[var(--text-secondary)] mr-1">
+                    <Download className="h-3.5 w-3.5" /> Export:
+                  </span>
+                  {(['txt', 'csv', 'json', 'pdf', 'srt', 'vtt'] as const).map((fmt) => (
+                    <button
+                      key={fmt}
+                      type="button"
+                      onClick={() => void handleExport(fmt)}
+                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] hover:border-violet-500 px-2.5 py-1 font-mono uppercase text-[11px]"
+                    >
+                      {fmt}
+                    </button>
+                  ))}
+                </div>
+
+                <form onSubmit={(e) => void handleRenameSpeaker(e)} className="flex items-center gap-1.5">
+                  <select
+                    value={spkKey}
+                    onChange={(e) => setSpkKey(e.target.value)}
+                    aria-label="Speaker label to rename"
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2 py-1"
                   >
-                    {fmt}
+                    {['Speaker 1', 'Speaker 2', 'Speaker 3', 'Speaker 4'].map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={spkName}
+                    onChange={(e) => setSpkName(e.target.value)}
+                    placeholder="Assign name..."
+                    className="w-28 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2 py-1"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-violet-600 px-2.5 py-1 font-medium text-white"
+                  >
+                    Rename
                   </button>
-                ))}
+                </form>
               </div>
 
               {/* Consented Audio Player */}

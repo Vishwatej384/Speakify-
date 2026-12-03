@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
-import { Lock, Shield, Trash2, User as UserIcon } from 'lucide-react'
-import { apiRequest } from '@/services/api'
+import { Download, Lock, Shield, Trash2, User as UserIcon } from 'lucide-react'
+import { apiRequest, getStoredToken } from '@/services/api'
 import { useAuth } from '@/stores/AuthContext'
 import { useToast } from '@/components/Toast'
 
@@ -71,6 +71,20 @@ export const SettingsPage: React.FC = () => {
       }),
     })
     notify('Privacy & retention settings saved', 'success')
+  }
+
+  const exportAllBeforeDelete = async () => {
+    const res = await fetch('/api/privacy/export-all', {
+      headers: { Authorization: `Bearer ${getStoredToken()}` },
+    })
+    const blob = await res.blob()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'speakify_full_archive.json'
+    a.click()
+    URL.revokeObjectURL(url)
+    notify('Exported complete local archive', 'success')
   }
 
   const deleteAllSessions = async () => {
@@ -249,13 +263,22 @@ export const SettingsPage: React.FC = () => {
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-subtle)]">
-          <button
-            type="button"
-            onClick={() => void savePrivacy()}
-            className="rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-semibold text-white"
-          >
-            Save Privacy Policy
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void savePrivacy()}
+              className="rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-semibold text-white"
+            >
+              Save Privacy Policy
+            </button>
+            <button
+              type="button"
+              onClick={() => void exportAllBeforeDelete()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] hover:border-violet-500 px-4 py-2 text-xs font-semibold"
+            >
+              <Download className="h-3.5 w-3.5" /> Export All Data (JSON)
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => void deleteAllSessions()}

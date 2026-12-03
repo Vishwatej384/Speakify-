@@ -138,7 +138,9 @@ export interface EngineTelemetry {
   cpu_percent: number;
   ram_percent: number;
   snr_db: number;
+  last_preprocessing_ms?: number;
   last_inference_ms: number;
+  last_e2e_latency_ms?: number;
   last_confidence: number;
   reprocess_count: number;
   partial_count: number;
@@ -154,12 +156,15 @@ export interface BenchmarkRun {
   config: Record<string, unknown>;
   metrics: {
     wer: number;
+    raw_wer?: number;
     cer: number;
     critical_info_accuracy: number;
     language_accuracy: number;
     der: number | null;
     median_latency_ms: number;
     p95_latency_ms: number;
+    median_e2e_ms?: number;
+    p95_e2e_ms?: number;
     rtf: number;
     avg_cpu_percent: number;
     peak_memory_mb: number;

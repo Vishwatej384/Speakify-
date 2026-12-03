@@ -49,6 +49,7 @@ from app.services.auth import get_current_user
 from app.services.demo_seed import create_demo_session
 from app.services.exporter import ExportFormat, export_session
 from app.services.rooms import generate_room_code, get_room_manager
+from app.services.security import rate_limit_expensive
 from app.speech.language_utils import extract_critical_entities
 from app.speech.transcriber import get_shared_whisper_engine
 from app.translation.translator import get_translator
@@ -647,7 +648,7 @@ async def _process_uploaded_file_job(
                 await db.commit()
 
 
-@router.post("/upload", status_code=status.HTTP_202_ACCEPTED)
+@router.post("/upload", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(rate_limit_expensive)])
 async def upload_audio_file(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
@@ -697,6 +698,7 @@ async def upload_audio_file(
     job_id = str(uuid.uuid4())
     _upload_jobs[job_id] = {
         "job_id": job_id,
+        "user_id": current_user.id,
         "session_id": session.id,
         "status": "queued",
         "progress": 5,
@@ -712,15 +714,16 @@ async def upload_audio_file(
         translation_target or None,
         noise_suppression,
     )
-    return {"job": _upload_jobs[job_id], "session": _serialize_session(session)}
+    public_job = {k: v for k, v in _upload_jobs[job_id].items() if k != "user_id"}
+    return {"job": public_job, "session": _serialize_session(session)}
 
 
 @router.get("/upload/{job_id}")
 async def get_upload_status(
     job_id: str,
-    current_user: User = Depends(get_current_user),  # noqa: ARG001
+    current_user: User = Depends(get_current_user),
 ) -> dict:
     job = _upload_jobs.get(job_id)
-    if not job:
+    if not job or job.get("user_id") != current_user.id:
         raise HTTPException(status_code=404, detail="Upload job not found")
-    return {"job": job}
+    return {"job": {k: v for k, v in job.items() if k != "user_id"}}

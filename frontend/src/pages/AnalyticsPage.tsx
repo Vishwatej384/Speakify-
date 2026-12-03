@@ -277,7 +277,8 @@ export const AnalyticsPage: React.FC = () => {
                 <th className="py-2 pr-3">WER</th>
                 <th className="py-2 pr-3">CER</th>
                 <th className="py-2 pr-3">Crit Info Acc</th>
-                <th className="py-2 pr-3">Median / P95</th>
+                <th className="py-2 pr-3">ASR Inf (Med/P95)</th>
+                <th className="py-2 pr-3">E2E Cap (Med/P95)</th>
                 <th className="py-2 pr-3">RTF</th>
                 <th className="py-2">Hypothesis Notes</th>
               </tr>
@@ -291,6 +292,11 @@ export const AnalyticsPage: React.FC = () => {
                   <td className="py-2.5 pr-3 font-mono">{(r.metrics.critical_info_accuracy * 100).toFixed(1)}%</td>
                   <td className="py-2.5 pr-3 font-mono">
                     {r.metrics.median_latency_ms} / {r.metrics.p95_latency_ms} ms
+                  </td>
+                  <td className="py-2.5 pr-3 font-mono">
+                    {r.metrics.median_e2e_ms != null
+                      ? `${r.metrics.median_e2e_ms} / ${r.metrics.p95_e2e_ms} ms`
+                      : '—'}
                   </td>
                   <td className="py-2.5 pr-3 font-mono">{r.metrics.rtf}x</td>
                   <td className="py-2.5 text-[var(--text-secondary)] max-w-xs truncate">{r.notes}</td>

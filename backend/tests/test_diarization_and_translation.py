@@ -31,6 +31,41 @@ def test_diarizer_distinguishes_voices_and_overlap() -> None:
     assert overlap.speaker_uncertain is True
 
 
+def test_annotated_multispeaker_overlap_fixture() -> None:
+    from pathlib import Path
+
+    import soundfile as sf
+
+    from app.analytics.benchmark import compute_der
+    from app.audio.preprocessing import AudioPreprocessor
+
+    fixture = Path(__file__).resolve().parents[2] / "datasets" / "synthetic" / "multi_speaker_overlap_fixture.wav"
+    if not fixture.exists():
+        pytest.skip("Synthetic multi-speaker fixture not present")
+
+    full, _ = sf.read(str(fixture), dtype="float32")
+    s1 = full[int(0.5 * SAMPLE_RATE) : int(5.6 * SAMPLE_RATE)]
+    s2 = full[int(6.13 * SAMPLE_RATE) : int(10.2 * SAMPLE_RATE)]
+    ov = full[int(10.75 * SAMPLE_RATE) : int(12.75 * SAMPLE_RATE)]
+
+    pre = AudioPreprocessor()
+    diar = OnlineSpeakerDiarizer()
+
+    p1, m1 = pre.process(s1, noise_suppression=False)
+    a1 = diar.assign_speaker(p1, overlapping_speech=m1.overlapping_speech)
+    p2, m2 = pre.process(s2, noise_suppression=False)
+    a2 = diar.assign_speaker(p2, overlapping_speech=m2.overlapping_speech)
+    po, mo = pre.process(ov, noise_suppression=False)
+    ao = diar.assign_speaker(po, overlapping_speech=mo.overlapping_speech)
+
+    assert m1.overlapping_speech is False
+    assert m2.overlapping_speech is False
+    assert mo.overlapping_speech is True
+    assert ao.speaker_label == "Speaker unclear"
+    der = compute_der([(0.5, 5.6, "Rishi"), (6.13, 10.2, "Tara")], [(0.5, 5.6, a1.speaker_label), (6.13, 10.2, a2.speaker_label)])
+    assert der == 0.0
+
+
 @pytest.mark.asyncio
 async def test_translator_honest_unavailability_or_passthrough() -> None:
     translator = LocalTranslator()

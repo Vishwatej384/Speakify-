@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { AuthPage } from '@/components/AuthPage'
 import { CaptionItem } from '@/components/CaptionItem'
 import { ToastProvider } from '@/components/Toast'
+import { LiveCaptionsPage } from '@/pages/LiveCaptionsPage'
 import { AuthProvider } from '@/stores/AuthContext'
 import type { TranscriptSegment } from '@/types'
 
@@ -63,5 +64,19 @@ describe('Speakify AuthPage & CaptionItem', () => {
     expect(screen.getByText(/Overlapping speech detected/)).toBeTruthy()
     expect(screen.getByText(/TE\+MIX/i)).toBeTruthy()
     expect(screen.getByText(/I will send the video on Thursday/)).toBeTruthy()
+  })
+
+  it('renders LiveCaptionsPage with explicit consent checkbox, E2E telemetry label, and accessibility stage', () => {
+    render(
+      <ToastProvider>
+        <AuthProvider>
+          <LiveCaptionsPage />
+        </AuthProvider>
+      </ToastProvider>
+    )
+
+    expect(screen.getByText(/I consent to local microphone capture/i)).toBeTruthy()
+    expect(screen.getByText(/E2E Caption:/i)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Enter accessibility full-screen/i })).toBeTruthy()
   })
 })

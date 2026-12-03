@@ -32,17 +32,27 @@ class DiarizationAttribution:
 
 
 def extract_speaker_embedding(audio: np.ndarray, sample_rate: int = SAMPLE_RATE) -> np.ndarray | None:
-    """Compute a compact 28-D speaker voiceprint from MFCCs, pitch proxy, and spectral shape."""
+    """Compute a pitch-and-cepstral speaker voiceprint (F0 + normalized MFCCs 2..14 + spectral shape)."""
     if audio.size < 3200:  # < 0.2s too short for reliable voiceprint
         return None
 
     frame_len = 512
     hop = 256
     frames: list[np.ndarray] = []
+    f0_estimates: list[float] = []
+    min_lag, max_lag = int(sample_rate / 360), int(sample_rate / 75)
+
     for i in range(0, len(audio) - frame_len + 1, hop):
         frame = audio[i : i + frame_len]
-        if float(np.sqrt(np.mean(frame**2))) > 0.012:
+        if float(np.sqrt(np.mean(frame**2))) > 0.015:
             frames.append(frame * np.hanning(frame_len))
+            fz = frame - np.mean(frame)
+            ac = np.correlate(fz, fz, mode="full")[frame_len - 1 :]
+            if ac[0] > 1e-8:
+                seg = (ac / ac[0])[min_lag:max_lag]
+                best = int(np.argmax(seg))
+                if float(seg[best]) > 0.35:
+                    f0_estimates.append(sample_rate / (min_lag + best))
 
     if len(frames) < 3:
         return None
@@ -51,7 +61,6 @@ def extract_speaker_embedding(audio: np.ndarray, sample_rate: int = SAMPLE_RATE)
     spec = np.abs(np.fft.rfft(mat, axis=1)) + 1e-8
     power = spec**2
 
-    # 20 mel-like log-filterbank energies across 80Hz - 7600Hz
     freqs = np.fft.rfftfreq(frame_len, d=1.0 / sample_rate)
     mel_edges = np.linspace(
         2595.0 * np.log10(1.0 + 80.0 / 700.0),
@@ -65,20 +74,25 @@ def extract_speaker_embedding(audio: np.ndarray, sample_rate: int = SAMPLE_RATE)
         if np.any(mask):
             fb_energies[:, b] = np.log(np.mean(power[:, mask], axis=1) + 1e-8)
 
-    mfcc = dct(fb_energies, type=2, axis=1, norm="ortho")[:, 1:14]  # 13 MFCCs
+    # Skip c0 and c1 (channel spectral tilt) so higher vocal-tract MFCCs 2..14 dominate
+    mfcc = dct(fb_energies, type=2, axis=1, norm="ortho")[:, 2:14]
     mfcc_mean = np.mean(mfcc, axis=0)
-    mfcc_std = np.std(mfcc, axis=0)
+    mfcc_std = np.std(mfcc, axis=0) * 0.4
 
-    # Spectral centroid & bandwidth proxy
-    centroid = float(np.mean(np.sum(spec * freqs, axis=1) / np.sum(spec, axis=1))) / 4000.0
+    # Centered log-F0 provides strong male/female/speaker pitch separation
+    f0_med = float(np.median(f0_estimates)) if f0_estimates else 150.0
+    f0_feat = (np.log2(max(70.0, f0_med) / 145.0)) * 4.5
+    f0_spread = (float(np.std(f0_estimates)) / 50.0) if len(f0_estimates) >= 3 else 0.3
+
+    centroid = (float(np.mean(np.sum(spec * freqs, axis=1) / np.sum(spec, axis=1))) - 1500.0) / 800.0
     low_high_ratio = float(
         np.mean(np.sum(power[:, freqs < 500], axis=1))
         / (np.mean(np.sum(power[:, freqs >= 500], axis=1)) + 1e-8)
     )
 
-    emb = np.concatenate([mfcc_mean, mfcc_std * 0.5, [centroid, min(3.0, low_high_ratio)]]).astype(
-        np.float32
-    )
+    emb = np.concatenate(
+        [mfcc_mean, mfcc_std, [f0_feat, f0_spread, centroid, min(3.0, low_high_ratio)]]
+    ).astype(np.float32)
     norm = float(np.linalg.norm(emb))
     if norm < 1e-6:
         return None
@@ -88,7 +102,7 @@ def extract_speaker_embedding(audio: np.ndarray, sample_rate: int = SAMPLE_RATE)
 class OnlineSpeakerDiarizer:
     """Maintains running speaker centroids per session without fabricating real names."""
 
-    def __init__(self, similarity_threshold: float = 0.80, max_speakers: int = 8) -> None:
+    def __init__(self, similarity_threshold: float = 0.78, max_speakers: int = 8) -> None:
         self.similarity_threshold = similarity_threshold
         self.max_speakers = max_speakers
         self._centroids: dict[str, np.ndarray] = {}

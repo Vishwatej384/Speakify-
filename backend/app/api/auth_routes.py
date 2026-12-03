@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import Response
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,7 +18,14 @@ from app.api.schemas import (
     UserResponse,
 )
 from app.database.engine import get_db
-from app.database.models import PrivacySetting, SpeechSession, User
+from app.database.models import (
+    ActionItem,
+    PrivacySetting,
+    SpeechSession,
+    TranscriptSegment,
+    User,
+    VocabularyTerm,
+)
 from app.services.auth import (
     create_access_token,
     create_user_account,
@@ -23,11 +33,12 @@ from app.services.auth import (
     hash_password,
     verify_password,
 )
+from app.services.security import rate_limit_auth
 
 router = APIRouter(prefix="/api", tags=["auth-privacy"])
 
 
-@router.post("/auth/signup", status_code=status.HTTP_201_CREATED)
+@router.post("/auth/signup", status_code=status.HTTP_201_CREATED, dependencies=[Depends(rate_limit_auth)])
 async def signup(payload: SignupRequest, db: AsyncSession = Depends(get_db)) -> dict:
     user = await create_user_account(
         db,
@@ -45,7 +56,7 @@ async def signup(payload: SignupRequest, db: AsyncSession = Depends(get_db)) -> 
     }
 
 
-@router.post("/auth/login")
+@router.post("/auth/login", dependencies=[Depends(rate_limit_auth)])
 async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)) -> dict:
     ident = payload.identifier.strip().lower()
     result = await db.execute(
@@ -146,6 +157,82 @@ async def update_privacy(
         "retention_days": setting.retention_days,
         "allow_telemetry": setting.allow_telemetry,
     }
+
+
+@router.get("/privacy/export-all")
+async def export_all_local_data(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Export all user sessions, transcripts, action items, and vocabulary before deletion."""
+    sess_res = await db.execute(
+        select(SpeechSession)
+        .where(SpeechSession.user_id == current_user.id)
+        .order_by(SpeechSession.created_at.desc())
+    )
+    sessions = sess_res.scalars().all()
+    exported_sessions = []
+    for s in sessions:
+        segs_res = await db.execute(
+            select(TranscriptSegment)
+            .where(TranscriptSegment.session_id == s.id)
+            .order_by(TranscriptSegment.seq_index)
+        )
+        exported_sessions.append(
+            {
+                "id": s.id,
+                "title": s.title,
+                "source_type": s.source_type,
+                "inference_mode": s.inference_mode,
+                "language_mode": s.language_mode,
+                "duration_sec": s.duration_sec,
+                "created_at": s.created_at.isoformat() if s.created_at else None,
+                "segments": [
+                    {
+                        "start_time": seg.start_time,
+                        "end_time": seg.end_time,
+                        "speaker_label": seg.speaker_label,
+                        "language": seg.language,
+                        "text": seg.text,
+                        "translated_text": seg.translated_text,
+                        "confidence": seg.confidence,
+                    }
+                    for seg in segs_res.scalars().all()
+                ],
+            }
+        )
+
+    acts = (
+        await db.execute(select(ActionItem).where(ActionItem.user_id == current_user.id))
+    ).scalars().all()
+    vocab = (
+        await db.execute(select(VocabularyTerm).where(VocabularyTerm.user_id == current_user.id))
+    ).scalars().all()
+
+    archive = {
+        "user": {
+            "username": current_user.username,
+            "email": current_user.email,
+            "full_name": current_user.full_name,
+        },
+        "sessions": exported_sessions,
+        "action_items": [
+            {
+                "task": a.task,
+                "assignee": a.assignee,
+                "deadline": a.deadline,
+                "status": a.status,
+                "priority": a.priority,
+            }
+            for a in acts
+        ],
+        "vocabulary": [{"term": v.term, "category": v.category, "language": v.language} for v in vocab],
+    }
+    return Response(
+        content=json.dumps(archive, indent=2, ensure_ascii=False).encode("utf-8"),
+        media_type="application/json",
+        headers={"Content-Disposition": 'attachment; filename="speakify_full_archive.json"'},
+    )
 
 
 @router.delete("/privacy/all-sessions")

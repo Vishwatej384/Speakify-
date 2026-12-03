@@ -43,11 +43,12 @@ class RetrievedChunk:
 
 
 class LocalEmbedder:
-    """Lazy-loading local SentenceTransformer with deterministic TF-IDF fallback."""
+    """Lazy-loading local multilingual SentenceTransformer with MiniLM & TF-IDF fallbacks."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._model = None
+        self._model_name: str = "tfidf-cosine-local"
         self._attempted = False
 
     def _ensure_model(self) -> None:
@@ -57,23 +58,38 @@ class LocalEmbedder:
             if self._attempted:
                 return
             self._attempted = True
-            model_name = get_settings().embedding_model
-            try:
-                from sentence_transformers import SentenceTransformer
+            from sentence_transformers import SentenceTransformer
 
-                self._model = SentenceTransformer(model_name, local_files_only=True)
-                logger.info("Loaded local SentenceTransformer '%s' from cache.", model_name)
-            except Exception as exc:
-                logger.info(
-                    "Local cached SentenceTransformer unavailable (%s); using TF-IDF vector retrieval.",
-                    exc,
-                )
-                self._model = None
+            candidates = [
+                get_settings().embedding_model,
+                "intfloat/multilingual-e5-small",
+                "all-MiniLM-L6-v2",
+            ]
+            seen: set[str] = set()
+            for candidate in candidates:
+                if candidate in seen:
+                    continue
+                seen.add(candidate)
+                try:
+                    self._model = SentenceTransformer(candidate, local_files_only=True)
+                    self._model_name = candidate
+                    logger.info("Loaded local SentenceTransformer '%s' from cache.", candidate)
+                    return
+                except Exception as exc:
+                    logger.debug("Cached embedding model '%s' unavailable (%s).", candidate, exc)
+
+            logger.info("No cached SentenceTransformer available; using TF-IDF vector retrieval.")
+            self._model = None
+            self._model_name = "tfidf-cosine-local"
 
     @property
     def backend_name(self) -> str:
         self._ensure_model()
-        return get_settings().embedding_model if self._model is not None else "tfidf-cosine-local"
+        return self._model_name
+
+    @property
+    def is_e5(self) -> bool:
+        return "e5" in self._model_name.lower()
 
     def encode_and_search(
         self, query: str, docs: list[str], top_k: int = 5
@@ -83,20 +99,28 @@ class LocalEmbedder:
         self._ensure_model()
 
         if self._model is not None:
-            doc_emb = self._model.encode(docs, normalize_embeddings=True, convert_to_numpy=True).astype(
-                np.float32
-            )
-            q_emb = self._model.encode([query], normalize_embeddings=True, convert_to_numpy=True).astype(
-                np.float32
-            )
+            formatted_docs = [f"passage: {d}" for d in docs] if self.is_e5 else docs
+            formatted_query = f"query: {query}" if self.is_e5 else query
+
+            doc_emb = self._model.encode(
+                formatted_docs, normalize_embeddings=True, convert_to_numpy=True
+            ).astype(np.float32)
+            q_emb = self._model.encode(
+                [formatted_query], normalize_embeddings=True, convert_to_numpy=True
+            ).astype(np.float32)
             index = faiss.IndexFlatIP(doc_emb.shape[1])
             index.add(doc_emb)
             scores, indices = index.search(q_emb, min(top_k, len(docs)))
-            return [
-                (int(idx), float(score))
-                for idx, score in zip(indices[0], scores[0], strict=False)
-                if idx >= 0
-            ]
+            out: list[tuple[int, float]] = []
+            for idx, score in zip(indices[0], scores[0], strict=False):
+                if idx < 0:
+                    continue
+                # Calibrate E5's tighter cosine range [0.76, 0.90] onto [0, 1]
+                s_val = float(score)
+                if self.is_e5:
+                    s_val = max(0.0, min(1.0, (s_val - 0.765) / 0.135))
+                out.append((int(idx), s_val))
+            return out
 
         # Offline TF-IDF + FAISS inner-product fallback (handles keyword & phrase overlap reliably)
         vectorizer = TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True)
@@ -171,12 +195,12 @@ def semantic_retrieve(
     docs = [f"{r.get('speaker_label', '')}: {r.get('text', '')}" for r in filtered]
     ranked = _embedder.encode_and_search(query, docs, top_k=len(docs))
 
-    min_score = 0.05 if _embedder.backend_name == "tfidf-cosine-local" else 0.22
+    min_score = 0.05 if _embedder.backend_name == "tfidf-cosine-local" else 0.16
     scored_results: list[RetrievedChunk] = []
     for idx, sem_score in ranked:
         rec = filtered[idx]
         boost = _lexical_intent_boost(query, docs[idx])
-        combined = round(max(sem_score, sem_score * 0.75 + boost), 4)
+        combined = round(max(sem_score, sem_score * 0.8 + boost), 4)
         if combined <= min_score:
             continue
         scored_results.append(

@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import logging
+import os
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import select
 
 from app import __version__
 from app.api import analytics_routes, auth_routes, intelligence_routes, sessions_routes, ws_routes
 from app.config import detect_hardware, get_settings
-from app.database.engine import close_db, init_db
+from app.database.engine import close_db, get_session_factory, init_db
+from app.database.models import SpeechSession
 from app.speech.transcriber import get_shared_whisper_engine
 
 logging.basicConfig(
@@ -21,11 +25,35 @@ logging.basicConfig(
 logger = logging.getLogger("speakify")
 
 
+async def _purge_expired_sessions() -> None:
+    now = datetime.now(UTC)
+    factory = get_session_factory()
+    async with factory() as db:
+        res = await db.execute(
+            select(SpeechSession).where(
+                SpeechSession.expires_at.is_not(None),
+                SpeechSession.expires_at < now,
+            )
+        )
+        expired = res.scalars().all()
+        for sess in expired:
+            if sess.recording_path and os.path.exists(sess.recording_path):
+                try:
+                    os.remove(sess.recording_path)
+                except OSError:
+                    pass
+            await db.delete(sess)
+        if expired:
+            await db.commit()
+            logger.info("Purged %d expired local session(s) per retention policy.", len(expired))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):  # noqa: ARG001
     settings = get_settings()
     settings.ensure_directories()
     await init_db()
+    await _purge_expired_sessions()
     hw = detect_hardware()
     logger.info(
         "Speakify %s starting | %s (%s) | RAM=%.1fGB | recommended_backend=%s | model=%s",

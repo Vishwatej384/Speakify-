@@ -1,36 +1,58 @@
 [
   {
-    "name": "fixed_clean",
+    "name": "mlx_tiny_en_fixed",
     "synthetic": true,
     "metrics": {
-      "wer": 0.4375,
-      "cer": 0.1609,
-      "critical_info_accuracy": 0.75,
+      "wer": 0.0625,
+      "raw_wer": 0.25,
+      "cer": 0.0595,
+      "critical_info_accuracy": 1.0,
       "language_accuracy": 1.0,
       "der": null,
-      "median_latency_ms": 469.56,
-      "p95_latency_ms": 1277.45,
-      "rtf": 0.233,
+      "median_latency_ms": 93.59,
+      "p95_latency_ms": 877.72,
+      "median_e2e_ms": 130.5,
+      "p95_e2e_ms": 1016.07,
+      "rtf": 0.2351,
       "avg_cpu_percent": 0.0,
-      "peak_memory_mb": 708.56,
-      "audio_duration_sec": 6.79,
-      "segments_evaluated": 4
+      "peak_memory_mb": 2198.12,
+      "audio_duration_sec": 5.79,
+      "segments_evaluated": 3
     },
-    "hypothesis": "The demo is on Friday at 4pm. P.M. to Haas. Complete the back. and API before Thursday evening. .",
+    "hypothesis": "The demo is on Friday at 4pm. Headhaas, complete the backend API. Before Thursday evening.",
     "reference": "The demo is on Friday at 4 PM. Tejas, complete the backend API before Thursday evening.",
+    "predicted_turns": [
+      [
+        0.0,
+        2.0,
+        "Speaker 1"
+      ],
+      [
+        2.0,
+        4.0,
+        "Speaker 1"
+      ],
+      [
+        4.0,
+        5.7928125,
+        "Speaker 1"
+      ]
+    ],
     "telemetry": {
       "mode": "fixed",
       "target_window_sec": 2.0,
       "current_buffer_sec": 0.0,
       "queue_depth": 0,
       "cpu_percent": 0.0,
-      "ram_percent": 67.5,
+      "ram_percent": 72.4,
       "snr_db": 0.0,
-      "last_inference_ms": 224.0,
-      "last_confidence": 0.314,
+      "last_preprocessing_ms": 6.1,
+      "last_inference_ms": 64.1,
+      "last_e2e_latency_ms": 106.6,
+      "last_confidence": 0.498,
       "reprocess_count": 0,
       "partial_count": 0,
-      "final_count": 4,
+      "final_count": 3,
       "strategy_reason": "Fixed 2.0s baseline window"
     },
     "hardware": {
@@ -51,37 +73,122 @@
     }
   },
   {
-    "name": "adaptive_clean",
+    "name": "mlx_tiny_en_adaptive",
     "synthetic": true,
     "metrics": {
-      "wer": 0.4375,
-      "cer": 0.2414,
-      "critical_info_accuracy": 0.75,
+      "wer": 0.0,
+      "raw_wer": 0.1875,
+      "cer": 0.0,
+      "critical_info_accuracy": 1.0,
       "language_accuracy": 1.0,
       "der": null,
-      "median_latency_ms": 533.96,
-      "p95_latency_ms": 817.48,
-      "rtf": 0.2914,
+      "median_latency_ms": 104.62,
+      "p95_latency_ms": 125.61,
+      "median_e2e_ms": 196.6,
+      "p95_e2e_ms": 221.89,
+      "rtf": 0.0696,
       "avg_cpu_percent": 0.0,
-      "peak_memory_mb": 789.33,
-      "audio_duration_sec": 6.79,
-      "segments_evaluated": 3
+      "peak_memory_mb": 2202.89,
+      "audio_duration_sec": 5.79,
+      "segments_evaluated": 2
     },
-    "hypothesis": "The demo is on Friday at 4 p.m. Teha's. Complete the back end API with... and API before Thursday evening.",
+    "hypothesis": "The demo is on Friday at 4pm Tejas, complete the backend API. before Thursday evening.",
     "reference": "The demo is on Friday at 4 PM. Tejas, complete the backend API before Thursday evening.",
+    "predicted_turns": [
+      [
+        0.0,
+        4.0,
+        "Speaker 1"
+      ],
+      [
+        4.0,
+        5.7928125,
+        "Speaker 1"
+      ]
+    ],
+    "telemetry": {
+      "mode": "adaptive",
+      "target_window_sec": 2.4,
+      "current_buffer_sec": 0.0,
+      "queue_depth": 0,
+      "cpu_percent": 0.0,
+      "ram_percent": 72.4,
+      "snr_db": 0.0,
+      "last_preprocessing_ms": 6.1,
+      "last_inference_ms": 127.9,
+      "last_e2e_latency_ms": 168.5,
+      "last_confidence": 0.716,
+      "reprocess_count": 1,
+      "partial_count": 1,
+      "final_count": 2,
+      "strategy_reason": "balanced pause-aligned adaptive window"
+    },
+    "hardware": {
+      "os_name": "Darwin",
+      "os_version": "27.0.1",
+      "architecture": "arm64",
+      "cpu_brand": "Apple M4",
+      "cpu_cores_physical": 10,
+      "cpu_cores_logical": 10,
+      "ram_total_gb": 16.0,
+      "is_apple_silicon": true,
+      "mlx_available": true,
+      "cuda_available": false,
+      "recommended_backend": "mlx",
+      "recommended_model": "small",
+      "recommended_compute_type": "float16",
+      "ollama_installed": true
+    }
+  },
+  {
+    "name": "mlx_tiny_te_en_adaptive",
+    "synthetic": true,
+    "metrics": {
+      "wer": 0.6,
+      "raw_wer": 0.6,
+      "cer": 0.6818,
+      "critical_info_accuracy": 1.0,
+      "language_accuracy": 1.0,
+      "der": null,
+      "median_latency_ms": 295.91,
+      "p95_latency_ms": 483.34,
+      "median_e2e_ms": 392.08,
+      "p95_e2e_ms": 545.71,
+      "rtf": 0.1261,
+      "avg_cpu_percent": 0.0,
+      "peak_memory_mb": 2092.44,
+      "audio_duration_sec": 6.32,
+      "segments_evaluated": 2
+    },
+    "hypothesis": "The demo is on Friday. Video, Video, Guruvaram, Saiyan Traniki, Pampistanum.",
+    "reference": "The demo is on Friday. వీడియో నేను గురువారం సాయంత్రానికి పంపిస్తాను.",
+    "predicted_turns": [
+      [
+        0.0,
+        2.5,
+        "Speaker 1"
+      ],
+      [
+        2.5,
+        6.3211875,
+        "Speaker 2"
+      ]
+    ],
     "telemetry": {
       "mode": "adaptive",
       "target_window_sec": 3.2,
       "current_buffer_sec": 0.0,
       "queue_depth": 0,
-      "cpu_percent": 0.0,
-      "ram_percent": 67.5,
+      "cpu_percent": 20.0,
+      "ram_percent": 71.1,
       "snr_db": 0.0,
-      "last_inference_ms": 241.7,
-      "last_confidence": 0.612,
-      "reprocess_count": 2,
-      "partial_count": 2,
-      "final_count": 3,
+      "last_preprocessing_ms": 0.9,
+      "last_inference_ms": 504.2,
+      "last_e2e_latency_ms": 562.8,
+      "last_confidence": 0.36,
+      "reprocess_count": 0,
+      "partial_count": 1,
+      "final_count": 2,
       "strategy_reason": "expanding context due to noisy audio (SNR<8dB)"
     },
     "hardware": {
@@ -102,38 +209,60 @@
     }
   },
   {
-    "name": "noisy_raw_ns_off",
+    "name": "mlx_base_en_fixed",
     "synthetic": true,
     "metrics": {
-      "wer": 0.6875,
-      "cer": 0.4138,
-      "critical_info_accuracy": 0.5,
+      "wer": 1.0625,
+      "raw_wer": 1.125,
+      "cer": 1.0119,
+      "critical_info_accuracy": 1.0,
       "language_accuracy": 1.0,
       "der": null,
-      "median_latency_ms": 1674.07,
-      "p95_latency_ms": 2703.5,
-      "rtf": 0.5937,
+      "median_latency_ms": 571.38,
+      "p95_latency_ms": 1639.44,
+      "median_e2e_ms": 618.0,
+      "p95_e2e_ms": 1679.87,
+      "rtf": 0.4522,
       "avg_cpu_percent": 0.0,
-      "peak_memory_mb": 798.52,
-      "audio_duration_sec": 6.79,
-      "segments_evaluated": 2
+      "peak_memory_mb": 1628.55,
+      "audio_duration_sec": 5.79,
+      "segments_evaluated": 3
     },
-    "hypothesis": "The demo is on Friday at 4 p.m. at a 4 p.m. Teha, complete the back end api to 4 p.m.",
+    "hypothesis": "The demo is on Friday at 4 p.m. Tap darkness higher than telehealth for WHAt glue gun adjust feel gym HD holds battery width allowing API before Thursday evening.",
     "reference": "The demo is on Friday at 4 PM. Tejas, complete the backend API before Thursday evening.",
+    "predicted_turns": [
+      [
+        0.0,
+        2.0,
+        "Speaker 1"
+      ],
+      [
+        2.0,
+        4.0,
+        "Speaker 1"
+      ],
+      [
+        4.0,
+        5.7928125,
+        "Speaker 1"
+      ]
+    ],
     "telemetry": {
-      "mode": "adaptive",
-      "target_window_sec": 3.0,
+      "mode": "fixed",
+      "target_window_sec": 2.0,
       "current_buffer_sec": 0.0,
       "queue_depth": 0,
       "cpu_percent": 0.0,
-      "ram_percent": 67.7,
+      "ram_percent": 73.5,
       "snr_db": 0.0,
-      "last_inference_ms": 216.1,
-      "last_confidence": 0.386,
-      "reprocess_count": 1,
-      "partial_count": 2,
-      "final_count": 2,
-      "strategy_reason": "expanding context due to low prior confidence"
+      "last_preprocessing_ms": 7.7,
+      "last_inference_ms": 131.1,
+      "last_e2e_latency_ms": 187.2,
+      "last_confidence": 0.438,
+      "reprocess_count": 0,
+      "partial_count": 0,
+      "final_count": 3,
+      "strategy_reason": "Fixed 2.0s baseline window"
     },
     "hardware": {
       "os_name": "Darwin",
@@ -153,35 +282,470 @@
     }
   },
   {
-    "name": "noisy_ns_on",
+    "name": "mlx_base_en_adaptive",
     "synthetic": true,
     "metrics": {
-      "wer": 0.5625,
-      "cer": 0.2414,
-      "critical_info_accuracy": 0.75,
+      "wer": 0.875,
+      "raw_wer": 1.0,
+      "cer": 0.7857,
+      "critical_info_accuracy": 1.0,
       "language_accuracy": 1.0,
       "der": null,
-      "median_latency_ms": 554.9,
-      "p95_latency_ms": 1921.65,
-      "rtf": 0.6065,
+      "median_latency_ms": 293.71,
+      "p95_latency_ms": 412.79,
+      "median_e2e_ms": 417.9,
+      "p95_e2e_ms": 462.58,
+      "rtf": 0.1467,
       "avg_cpu_percent": 0.0,
-      "peak_memory_mb": 800.3,
-      "audio_duration_sec": 6.79,
+      "peak_memory_mb": 1629.95,
+      "audio_duration_sec": 5.79,
+      "segments_evaluated": 2
+    },
+    "hypothesis": "The demo is on Friday at 4 p.m. Tejas, complete the backend API. 4 Thursday evening. The demo is on Friday at 4 p.m. Tejas, complete the backend API.",
+    "reference": "The demo is on Friday at 4 PM. Tejas, complete the backend API before Thursday evening.",
+    "predicted_turns": [
+      [
+        0.0,
+        4.0,
+        "Speaker 1"
+      ],
+      [
+        4.0,
+        5.7928125,
+        "Speaker 1"
+      ]
+    ],
+    "telemetry": {
+      "mode": "adaptive",
+      "target_window_sec": 2.4,
+      "current_buffer_sec": 0.0,
+      "queue_depth": 0,
+      "cpu_percent": 0.0,
+      "ram_percent": 73.4,
+      "snr_db": 0.0,
+      "last_preprocessing_ms": 6.1,
+      "last_inference_ms": 426.0,
+      "last_e2e_latency_ms": 467.5,
+      "last_confidence": 0.537,
+      "reprocess_count": 0,
+      "partial_count": 1,
+      "final_count": 2,
+      "strategy_reason": "balanced pause-aligned adaptive window"
+    },
+    "hardware": {
+      "os_name": "Darwin",
+      "os_version": "27.0.1",
+      "architecture": "arm64",
+      "cpu_brand": "Apple M4",
+      "cpu_cores_physical": 10,
+      "cpu_cores_logical": 10,
+      "ram_total_gb": 16.0,
+      "is_apple_silicon": true,
+      "mlx_available": true,
+      "cuda_available": false,
+      "recommended_backend": "mlx",
+      "recommended_model": "small",
+      "recommended_compute_type": "float16",
+      "ollama_installed": true
+    }
+  },
+  {
+    "name": "mlx_base_te_en_adaptive",
+    "synthetic": true,
+    "metrics": {
+      "wer": 0.7,
+      "raw_wer": 0.7,
+      "cer": 0.6515,
+      "critical_info_accuracy": 1.0,
+      "language_accuracy": 1.0,
+      "der": null,
+      "median_latency_ms": 937.72,
+      "p95_latency_ms": 1617.62,
+      "median_e2e_ms": 1092.37,
+      "p95_e2e_ms": 1687.58,
+      "rtf": 0.3482,
+      "avg_cpu_percent": 0.0,
+      "peak_memory_mb": 1484.7,
+      "audio_duration_sec": 6.32,
+      "segments_evaluated": 2
+    },
+    "hypothesis": "The demo is on Friday. Video, I am Guru Varam Saiyantraniki Pampistanu.",
+    "reference": "The demo is on Friday. వీడియో నేను గురువారం సాయంత్రానికి పంపిస్తాను.",
+    "predicted_turns": [
+      [
+        0.0,
+        2.5,
+        "Speaker 1"
+      ],
+      [
+        2.5,
+        6.3211875,
+        "Speaker 2"
+      ]
+    ],
+    "telemetry": {
+      "mode": "adaptive",
+      "target_window_sec": 3.2,
+      "current_buffer_sec": 0.0,
+      "queue_depth": 0,
+      "cpu_percent": 0.0,
+      "ram_percent": 74.1,
+      "snr_db": 0.0,
+      "last_preprocessing_ms": 0.9,
+      "last_inference_ms": 1693.2,
+      "last_e2e_latency_ms": 1753.7,
+      "last_confidence": 0.486,
+      "reprocess_count": 1,
+      "partial_count": 1,
+      "final_count": 2,
+      "strategy_reason": "expanding context due to noisy audio (SNR<8dB)"
+    },
+    "hardware": {
+      "os_name": "Darwin",
+      "os_version": "27.0.1",
+      "architecture": "arm64",
+      "cpu_brand": "Apple M4",
+      "cpu_cores_physical": 10,
+      "cpu_cores_logical": 10,
+      "ram_total_gb": 16.0,
+      "is_apple_silicon": true,
+      "mlx_available": true,
+      "cuda_available": false,
+      "recommended_backend": "mlx",
+      "recommended_model": "small",
+      "recommended_compute_type": "float16",
+      "ollama_installed": true
+    }
+  },
+  {
+    "name": "mlx_small_en_fixed",
+    "synthetic": true,
+    "metrics": {
+      "wer": 0.0625,
+      "raw_wer": 0.1875,
+      "cer": 0.0357,
+      "critical_info_accuracy": 1.0,
+      "language_accuracy": 1.0,
+      "der": null,
+      "median_latency_ms": 470.74,
+      "p95_latency_ms": 1074.0,
+      "median_e2e_ms": 515.3,
+      "p95_e2e_ms": 1125.44,
+      "rtf": 0.3873,
+      "avg_cpu_percent": 0.0,
+      "peak_memory_mb": 2037.58,
+      "audio_duration_sec": 5.79,
       "segments_evaluated": 3
     },
-    "hypothesis": "The demo is on Friday at 4 p.m. to hot, complete the back end api to f- and API before Thursday evening.",
+    "hypothesis": "The demo is on Friday at 4pm to... Tejas, complete the backend API. before Thursday evening.",
     "reference": "The demo is on Friday at 4 PM. Tejas, complete the backend API before Thursday evening.",
+    "predicted_turns": [
+      [
+        0.0,
+        2.0,
+        "Speaker 1"
+      ],
+      [
+        2.0,
+        4.0,
+        "Speaker 1"
+      ],
+      [
+        4.0,
+        5.7928125,
+        "Speaker 1"
+      ]
+    ],
+    "telemetry": {
+      "mode": "fixed",
+      "target_window_sec": 2.0,
+      "current_buffer_sec": 0.0,
+      "queue_depth": 0,
+      "cpu_percent": 48.2,
+      "ram_percent": 72.5,
+      "snr_db": 0.0,
+      "last_preprocessing_ms": 7.6,
+      "last_inference_ms": 454.9,
+      "last_e2e_latency_ms": 512.9,
+      "last_confidence": 0.538,
+      "reprocess_count": 0,
+      "partial_count": 0,
+      "final_count": 3,
+      "strategy_reason": "Fixed 2.0s baseline window"
+    },
+    "hardware": {
+      "os_name": "Darwin",
+      "os_version": "27.0.1",
+      "architecture": "arm64",
+      "cpu_brand": "Apple M4",
+      "cpu_cores_physical": 10,
+      "cpu_cores_logical": 10,
+      "ram_total_gb": 16.0,
+      "is_apple_silicon": true,
+      "mlx_available": true,
+      "cuda_available": false,
+      "recommended_backend": "mlx",
+      "recommended_model": "small",
+      "recommended_compute_type": "float16",
+      "ollama_installed": true
+    }
+  },
+  {
+    "name": "mlx_small_en_adaptive",
+    "synthetic": true,
+    "metrics": {
+      "wer": 0.0,
+      "raw_wer": 0.125,
+      "cer": 0.0,
+      "critical_info_accuracy": 1.0,
+      "language_accuracy": 1.0,
+      "der": null,
+      "median_latency_ms": 687.05,
+      "p95_latency_ms": 857.66,
+      "median_e2e_ms": 1204.76,
+      "p95_e2e_ms": 1324.32,
+      "rtf": 0.4182,
+      "avg_cpu_percent": 0.0,
+      "peak_memory_mb": 2041.95,
+      "audio_duration_sec": 5.79,
+      "segments_evaluated": 2
+    },
+    "hypothesis": "The demo is on Friday at 4 p.m. Tejas. Complete the backend API before Thursday evening.",
+    "reference": "The demo is on Friday at 4 PM. Tejas, complete the backend API before Thursday evening.",
+    "predicted_turns": [
+      [
+        0.0,
+        4.0,
+        "Speaker 1"
+      ],
+      [
+        4.0,
+        5.7928125,
+        "Speaker 1"
+      ]
+    ],
+    "telemetry": {
+      "mode": "adaptive",
+      "target_window_sec": 2.4,
+      "current_buffer_sec": 0.0,
+      "queue_depth": 0,
+      "cpu_percent": 23.2,
+      "ram_percent": 72.3,
+      "snr_db": 0.0,
+      "last_preprocessing_ms": 11.2,
+      "last_inference_ms": 876.6,
+      "last_e2e_latency_ms": 1337.6,
+      "last_confidence": 0.654,
+      "reprocess_count": 0,
+      "partial_count": 2,
+      "final_count": 2,
+      "strategy_reason": "balanced pause-aligned adaptive window"
+    },
+    "hardware": {
+      "os_name": "Darwin",
+      "os_version": "27.0.1",
+      "architecture": "arm64",
+      "cpu_brand": "Apple M4",
+      "cpu_cores_physical": 10,
+      "cpu_cores_logical": 10,
+      "ram_total_gb": 16.0,
+      "is_apple_silicon": true,
+      "mlx_available": true,
+      "cuda_available": false,
+      "recommended_backend": "mlx",
+      "recommended_model": "small",
+      "recommended_compute_type": "float16",
+      "ollama_installed": true
+    }
+  },
+  {
+    "name": "mlx_small_noisy6db_ns_off",
+    "synthetic": true,
+    "metrics": {
+      "wer": 0.3125,
+      "raw_wer": 0.4375,
+      "cer": 0.1667,
+      "critical_info_accuracy": 1.0,
+      "language_accuracy": 1.0,
+      "der": null,
+      "median_latency_ms": 703.66,
+      "p95_latency_ms": 896.73,
+      "median_e2e_ms": 1207.78,
+      "p95_e2e_ms": 1402.24,
+      "rtf": 0.417,
+      "avg_cpu_percent": 0.0,
+      "peak_memory_mb": 2043.0,
+      "audio_duration_sec": 5.79,
+      "segments_evaluated": 2
+    },
+    "hypothesis": "The demo is on Friday at 4pm Tejas, complete the backend API. The API is at 4 Thursday evening.",
+    "reference": "The demo is on Friday at 4 PM. Tejas, complete the backend API before Thursday evening.",
+    "predicted_turns": [
+      [
+        0.0,
+        4.0,
+        "Speaker unclear"
+      ],
+      [
+        4.0,
+        5.7928125,
+        "Speaker unclear"
+      ]
+    ],
+    "telemetry": {
+      "mode": "adaptive",
+      "target_window_sec": 2.4,
+      "current_buffer_sec": 0.0,
+      "queue_depth": 0,
+      "cpu_percent": 24.8,
+      "ram_percent": 71.8,
+      "snr_db": 0.0,
+      "last_preprocessing_ms": 3.3,
+      "last_inference_ms": 918.2,
+      "last_e2e_latency_ms": 1423.8,
+      "last_confidence": 0.533,
+      "reprocess_count": 0,
+      "partial_count": 2,
+      "final_count": 2,
+      "strategy_reason": "balanced pause-aligned adaptive window"
+    },
+    "hardware": {
+      "os_name": "Darwin",
+      "os_version": "27.0.1",
+      "architecture": "arm64",
+      "cpu_brand": "Apple M4",
+      "cpu_cores_physical": 10,
+      "cpu_cores_logical": 10,
+      "ram_total_gb": 16.0,
+      "is_apple_silicon": true,
+      "mlx_available": true,
+      "cuda_available": false,
+      "recommended_backend": "mlx",
+      "recommended_model": "small",
+      "recommended_compute_type": "float16",
+      "ollama_installed": true
+    }
+  },
+  {
+    "name": "mlx_small_noisy6db_ns_on",
+    "synthetic": true,
+    "metrics": {
+      "wer": 0.3125,
+      "raw_wer": 0.375,
+      "cer": 0.1667,
+      "critical_info_accuracy": 1.0,
+      "language_accuracy": 1.0,
+      "der": null,
+      "median_latency_ms": 715.57,
+      "p95_latency_ms": 890.46,
+      "median_e2e_ms": 1395.7,
+      "p95_e2e_ms": 1691.25,
+      "rtf": 0.4819,
+      "avg_cpu_percent": 8.33,
+      "peak_memory_mb": 2043.89,
+      "audio_duration_sec": 5.79,
+      "segments_evaluated": 2
+    },
+    "hypothesis": "The demo is on Friday at 4 PM Tejas, complete the backend API. The API is at 4 Thursday evening.",
+    "reference": "The demo is on Friday at 4 PM. Tejas, complete the backend API before Thursday evening.",
+    "predicted_turns": [
+      [
+        0.0,
+        4.0,
+        "Speaker unclear"
+      ],
+      [
+        4.0,
+        5.7928125,
+        "Speaker unclear"
+      ]
+    ],
+    "telemetry": {
+      "mode": "adaptive",
+      "target_window_sec": 2.4,
+      "current_buffer_sec": 0.0,
+      "queue_depth": 0,
+      "cpu_percent": 31.3,
+      "ram_percent": 72.1,
+      "snr_db": 0.0,
+      "last_preprocessing_ms": 9.9,
+      "last_inference_ms": 909.9,
+      "last_e2e_latency_ms": 1724.1,
+      "last_confidence": 0.573,
+      "reprocess_count": 0,
+      "partial_count": 1,
+      "final_count": 2,
+      "strategy_reason": "balanced pause-aligned adaptive window"
+    },
+    "hardware": {
+      "os_name": "Darwin",
+      "os_version": "27.0.1",
+      "architecture": "arm64",
+      "cpu_brand": "Apple M4",
+      "cpu_cores_physical": 10,
+      "cpu_cores_logical": 10,
+      "ram_total_gb": 16.0,
+      "is_apple_silicon": true,
+      "mlx_available": true,
+      "cuda_available": false,
+      "recommended_backend": "mlx",
+      "recommended_model": "small",
+      "recommended_compute_type": "float16",
+      "ollama_installed": true
+    }
+  },
+  {
+    "name": "mlx_small_multispeaker_der",
+    "synthetic": true,
+    "metrics": {
+      "wer": 0.0455,
+      "raw_wer": 0.1364,
+      "cer": 0.0292,
+      "critical_info_accuracy": 1.0,
+      "language_accuracy": 1.0,
+      "der": 0.0,
+      "median_latency_ms": 486.52,
+      "p95_latency_ms": 833.55,
+      "median_e2e_ms": 1032.4,
+      "p95_e2e_ms": 1298.39,
+      "rtf": 0.3245,
+      "avg_cpu_percent": 0.0,
+      "peak_memory_mb": 2045.25,
+      "audio_duration_sec": 10.5,
+      "segments_evaluated": 3
+    },
+    "hypothesis": "Good afternoon everyone, let us finalize the API deadline for Friday. Sure, I will share the accessibility checklist before 5pm tomorrow.",
+    "reference": "Good afternoon everyone. Let us finalize the API deadline for Friday. Sure, I will share the accessibility checklist before five PM tomorrow.",
+    "predicted_turns": [
+      [
+        0.0,
+        4.0,
+        "Speaker 1"
+      ],
+      [
+        4.0,
+        6.0,
+        "Speaker 1"
+      ],
+      [
+        6.0,
+        10.5,
+        "Speaker 2"
+      ]
+    ],
     "telemetry": {
       "mode": "adaptive",
       "target_window_sec": 3.0,
       "current_buffer_sec": 0.0,
       "queue_depth": 0,
-      "cpu_percent": 87.0,
-      "ram_percent": 65.9,
+      "cpu_percent": 0.0,
+      "ram_percent": 72.3,
       "snr_db": 0.0,
-      "last_inference_ms": 247.1,
-      "last_confidence": 0.365,
-      "reprocess_count": 2,
+      "last_preprocessing_ms": 6.9,
+      "last_inference_ms": 486.5,
+      "last_e2e_latency_ms": 1032.4,
+      "last_confidence": 0.781,
+      "reprocess_count": 0,
       "partial_count": 3,
       "final_count": 3,
       "strategy_reason": "expanding context due to low prior confidence"
@@ -204,38 +768,264 @@
     }
   },
   {
-    "name": "vocab_enabled",
+    "name": "mlx_small_te_en_adaptive",
     "synthetic": true,
     "metrics": {
-      "wer": 0.375,
-      "cer": 0.2184,
-      "critical_info_accuracy": 0.5,
+      "wer": 0.6,
+      "raw_wer": 0.7,
+      "cer": 0.7424,
+      "critical_info_accuracy": 1.0,
       "language_accuracy": 1.0,
       "der": null,
-      "median_latency_ms": 521.56,
-      "p95_latency_ms": 1925.07,
-      "rtf": 0.8809,
-      "avg_cpu_percent": 7.14,
-      "peak_memory_mb": 801.33,
-      "audio_duration_sec": 6.79,
-      "segments_evaluated": 3
+      "median_latency_ms": 2522.34,
+      "p95_latency_ms": 4239.01,
+      "median_e2e_ms": 3208.0,
+      "p95_e2e_ms": 4910.18,
+      "rtf": 1.0181,
+      "avg_cpu_percent": 0.0,
+      "peak_memory_mb": 2047.09,
+      "audio_duration_sec": 6.32,
+      "segments_evaluated": 2
     },
-    "hypothesis": "The demo is on Friday at 4 p.m. to hot, complete the backend API to 4 p.m. evening.",
-    "reference": "The demo is on Friday at 4 PM. Tejas, complete the backend API before Thursday evening.",
+    "hypothesis": "The demo is on Friday The video, nhenu Guruvaram Sanyanthranikki Pampisthanu.",
+    "reference": "The demo is on Friday. వీడియో నేను గురువారం సాయంత్రానికి పంపిస్తాను.",
+    "predicted_turns": [
+      [
+        0.0,
+        2.5,
+        "Speaker 1"
+      ],
+      [
+        2.5,
+        6.3211875,
+        "Speaker 2"
+      ]
+    ],
     "telemetry": {
       "mode": "adaptive",
-      "target_window_sec": 3.0,
+      "target_window_sec": 3.2,
+      "current_buffer_sec": 0.0,
+      "queue_depth": 0,
+      "cpu_percent": 33.3,
+      "ram_percent": 72.0,
+      "snr_db": 0.0,
+      "last_preprocessing_ms": 1.1,
+      "last_inference_ms": 4429.8,
+      "last_e2e_latency_ms": 5099.3,
+      "last_confidence": 0.377,
+      "reprocess_count": 0,
+      "partial_count": 2,
+      "final_count": 2,
+      "strategy_reason": "expanding context due to noisy audio (SNR<8dB)"
+    },
+    "hardware": {
+      "os_name": "Darwin",
+      "os_version": "27.0.1",
+      "architecture": "arm64",
+      "cpu_brand": "Apple M4",
+      "cpu_cores_physical": 10,
+      "cpu_cores_logical": 10,
+      "ram_total_gb": 16.0,
+      "is_apple_silicon": true,
+      "mlx_available": true,
+      "cuda_available": false,
+      "recommended_backend": "mlx",
+      "recommended_model": "small",
+      "recommended_compute_type": "float16",
+      "ollama_installed": true
+    }
+  },
+  {
+    "name": "mlx_large-v3-turbo_en_fixed",
+    "synthetic": true,
+    "metrics": {
+      "wer": 0.0,
+      "raw_wer": 0.1875,
+      "cer": 0.0,
+      "critical_info_accuracy": 1.0,
+      "language_accuracy": 1.0,
+      "der": null,
+      "median_latency_ms": 2186.44,
+      "p95_latency_ms": 3260.17,
+      "median_e2e_ms": 2235.85,
+      "p95_e2e_ms": 3311.13,
+      "rtf": 1.3643,
+      "avg_cpu_percent": 0.0,
+      "peak_memory_mb": 2522.56,
+      "audio_duration_sec": 5.79,
+      "segments_evaluated": 3
+    },
+    "hypothesis": "The demo is on Friday at 4pm Tejas, Complete the backend API. Before Thursday evening.",
+    "reference": "The demo is on Friday at 4 PM. Tejas, complete the backend API before Thursday evening.",
+    "predicted_turns": [
+      [
+        0.0,
+        2.0,
+        "Speaker 1"
+      ],
+      [
+        2.0,
+        4.0,
+        "Speaker 1"
+      ],
+      [
+        4.0,
+        5.7928125,
+        "Speaker 1"
+      ]
+    ],
+    "telemetry": {
+      "mode": "fixed",
+      "target_window_sec": 2.0,
+      "current_buffer_sec": 0.0,
+      "queue_depth": 0,
+      "cpu_percent": 24.8,
+      "ram_percent": 77.7,
+      "snr_db": 0.0,
+      "last_preprocessing_ms": 7.3,
+      "last_inference_ms": 2150.6,
+      "last_e2e_latency_ms": 2210.0,
+      "last_confidence": 0.634,
+      "reprocess_count": 0,
+      "partial_count": 0,
+      "final_count": 3,
+      "strategy_reason": "Fixed 2.0s baseline window"
+    },
+    "hardware": {
+      "os_name": "Darwin",
+      "os_version": "27.0.1",
+      "architecture": "arm64",
+      "cpu_brand": "Apple M4",
+      "cpu_cores_physical": 10,
+      "cpu_cores_logical": 10,
+      "ram_total_gb": 16.0,
+      "is_apple_silicon": true,
+      "mlx_available": true,
+      "cuda_available": false,
+      "recommended_backend": "mlx",
+      "recommended_model": "small",
+      "recommended_compute_type": "float16",
+      "ollama_installed": true
+    }
+  },
+  {
+    "name": "mlx_large-v3-turbo_en_adaptive",
+    "synthetic": true,
+    "metrics": {
+      "wer": 0.0,
+      "raw_wer": 0.1875,
+      "cer": 0.0,
+      "critical_info_accuracy": 1.0,
+      "language_accuracy": 1.0,
+      "der": null,
+      "median_latency_ms": 3299.59,
+      "p95_latency_ms": 4304.24,
+      "median_e2e_ms": 4439.13,
+      "p95_e2e_ms": 4480.29,
+      "rtf": 1.5369,
+      "avg_cpu_percent": 0.0,
+      "peak_memory_mb": 2471.95,
+      "audio_duration_sec": 5.79,
+      "segments_evaluated": 2
+    },
+    "hypothesis": "The demo is on Friday at 4pm Tejas Complete the backend API before Thursday evening.",
+    "reference": "The demo is on Friday at 4 PM. Tejas, complete the backend API before Thursday evening.",
+    "predicted_turns": [
+      [
+        0.0,
+        3.0,
+        "Speaker 1"
+      ],
+      [
+        3.0,
+        5.7928125,
+        "Speaker 1"
+      ]
+    ],
+    "telemetry": {
+      "mode": "adaptive",
+      "target_window_sec": 1.8,
+      "current_buffer_sec": 0.0,
+      "queue_depth": 0,
+      "cpu_percent": 27.3,
+      "ram_percent": 77.6,
+      "snr_db": 0.0,
+      "last_preprocessing_ms": 6.8,
+      "last_inference_ms": 4415.9,
+      "last_e2e_latency_ms": 4484.9,
+      "last_confidence": 0.69,
+      "reprocess_count": 0,
+      "partial_count": 1,
+      "final_count": 2,
+      "strategy_reason": "tightening beam to keep latency responsive"
+    },
+    "hardware": {
+      "os_name": "Darwin",
+      "os_version": "27.0.1",
+      "architecture": "arm64",
+      "cpu_brand": "Apple M4",
+      "cpu_cores_physical": 10,
+      "cpu_cores_logical": 10,
+      "ram_total_gb": 16.0,
+      "is_apple_silicon": true,
+      "mlx_available": true,
+      "cuda_available": false,
+      "recommended_backend": "mlx",
+      "recommended_model": "small",
+      "recommended_compute_type": "float16",
+      "ollama_installed": true
+    }
+  },
+  {
+    "name": "mlx_large-v3-turbo_te_en_adaptive",
+    "synthetic": true,
+    "metrics": {
+      "wer": 0.1,
+      "raw_wer": 0.2,
+      "cer": 0.0909,
+      "critical_info_accuracy": 1.0,
+      "language_accuracy": 1.0,
+      "der": null,
+      "median_latency_ms": 5363.11,
+      "p95_latency_ms": 7173.64,
+      "median_e2e_ms": 7037.12,
+      "p95_e2e_ms": 7408.7,
+      "rtf": 2.2295,
+      "avg_cpu_percent": 0.0,
+      "peak_memory_mb": 2476.23,
+      "audio_duration_sec": 6.32,
+      "segments_evaluated": 2
+    },
+    "hypothesis": "The demo is on Friday Video నేను గురువారం సాయంత్రానికి పంపిస్తాను.",
+    "reference": "The demo is on Friday. వీడియో నేను గురువారం సాయంత్రానికి పంపిస్తాను.",
+    "predicted_turns": [
+      [
+        0.0,
+        2.5,
+        "Speaker 1"
+      ],
+      [
+        2.5,
+        6.3211875,
+        "Speaker 2"
+      ]
+    ],
+    "telemetry": {
+      "mode": "adaptive",
+      "target_window_sec": 3.2,
       "current_buffer_sec": 0.0,
       "queue_depth": 0,
       "cpu_percent": 0.0,
-      "ram_percent": 64.9,
+      "ram_percent": 77.6,
       "snr_db": 0.0,
-      "last_inference_ms": 238.0,
-      "last_confidence": 0.367,
-      "reprocess_count": 2,
-      "partial_count": 4,
-      "final_count": 3,
-      "strategy_reason": "expanding context due to low prior confidence"
+      "last_preprocessing_ms": 0.9,
+      "last_inference_ms": 7374.8,
+      "last_e2e_latency_ms": 7450.0,
+      "last_confidence": 0.786,
+      "reprocess_count": 0,
+      "partial_count": 1,
+      "final_count": 2,
+      "strategy_reason": "expanding context due to noisy audio (SNR<8dB)"
     },
     "hardware": {
       "os_name": "Darwin",

@@ -119,54 +119,68 @@ class AudioPreprocessor:
         self._noise_profile = None
 
     def _estimate_overlap(self, audio: np.ndarray, is_speech: bool, snr_db: float) -> tuple[float, bool]:
-        """Heuristic acoustic detector for simultaneous overlapping speakers.
+        """Acoustic detector for simultaneous overlapping speakers.
 
-        Combines spectral flatness, high-band harmonic density, and sub-frame modulation
-        variance. Conservative threshold prevents false alarms on clean single speakers.
+        Uses periodicity degradation (normalized autocorrelation peak & sidelobe margin),
+        voiced-band spectral flatness, and active speech density rather than raw centroid
+        variance, avoiding false positives on normal single-speaker fricative transitions.
         """
         if not is_speech or len(audio) < 4096 or snr_db < 3.0:
             return 0.0, False
 
         frame_len = 512
         hop = 256
-        frames = [
-            audio[i : i + frame_len]
-            for i in range(0, len(audio) - frame_len + 1, hop)
-        ]
-        if len(frames) < 4:
+        freqs = np.fft.rfftfreq(frame_len, d=1.0 / SAMPLE_RATE)
+        voiced_mask = (freqs >= 100) & (freqs <= 2000)
+        min_lag, max_lag = int(SAMPLE_RATE / 360), int(SAMPLE_RATE / 75)
+
+        ac_peaks: list[float] = []
+        margins: list[float] = []
+        voiced_flats: list[float] = []
+        rms_vals: list[float] = []
+
+        for i in range(0, len(audio) - frame_len + 1, hop):
+            frame = audio[i : i + frame_len]
+            rms = float(np.sqrt(np.mean(frame**2)))
+            rms_vals.append(rms)
+            if rms < 0.02:
+                continue
+
+            spec = np.abs(np.fft.rfft(frame * np.hanning(frame_len))) + 1e-10
+            vspec = spec[voiced_mask]
+            voiced_flats.append(float(np.exp(np.mean(np.log(vspec))) / np.mean(vspec)))
+
+            fz = frame - np.mean(frame)
+            ac = np.correlate(fz, fz, mode="full")[frame_len - 1 :]
+            if ac[0] <= 1e-8:
+                continue
+            seg = (ac / ac[0])[min_lag:max_lag]
+            best = int(np.argmax(seg))
+            p_val = float(seg[best])
+            mask = np.ones_like(seg, dtype=bool)
+            mask[max(0, best - 5) : min(len(seg), best + 6)] = False
+            second = float(np.max(seg[mask])) if np.any(mask) else 0.0
+            ac_peaks.append(p_val)
+            margins.append(p_val - second)
+
+        if len(ac_peaks) < 4:
             return 0.0, False
 
-        flatness_vals: list[float] = []
-        centroid_vals: list[float] = []
-        zcr_vals: list[float] = []
-        freqs = np.fft.rfftfreq(frame_len, d=1.0 / SAMPLE_RATE)
+        active_ratio = float(np.mean(np.array(rms_vals) > 0.025))
+        ac_peak_med = float(np.median(ac_peaks))
+        margin_med = float(np.median(margins))
+        flat_med = float(np.median(voiced_flats))
 
-        for frame in frames:
-            win = frame * np.hanning(frame_len)
-            spec = np.abs(np.fft.rfft(win)) + 1e-10
-            geo_mean = float(np.exp(np.mean(np.log(spec))))
-            arith_mean = float(np.mean(spec))
-            flatness_vals.append(geo_mean / arith_mean)
-            centroid = float(np.sum(freqs * spec) / np.sum(spec))
-            centroid_vals.append(centroid)
-            zcr = float(np.mean(np.abs(np.diff(np.signbit(frame).astype(np.int8)))))
-            zcr_vals.append(zcr)
-
-        centroid_std = float(np.std(centroid_vals))
-        zcr_std = float(np.std(zcr_vals))
-        mean_flatness = float(np.mean(flatness_vals))
-
-        # Simultaneous voices typically show rapid spectral centroid jumps + high modulation variance
         score = 0.0
-        if centroid_std > 650.0:
-            score += min(0.45, (centroid_std - 650.0) / 1400.0)
-        if zcr_std > 0.045:
-            score += min(0.35, (zcr_std - 0.045) / 0.12)
-        if 0.12 < mean_flatness < 0.45:
-            score += 0.20
+        if ac_peak_med < 0.62:
+            score += min(0.45, (0.62 - ac_peak_med) * 3.0)
+        if margin_med < 0.13:
+            score += min(0.30, (0.13 - margin_med) * 4.5)
+        if flat_med > 0.32 and active_ratio > 0.72:
+            score += min(0.30, (flat_med - 0.32) * 3.0 + (active_ratio - 0.72) * 0.8)
 
         score = round(min(1.0, max(0.0, score)), 3)
-        return score, score >= 0.72
+        return score, score >= 0.35
 
     def process(
         self,

@@ -29,6 +29,7 @@ from app.database.models import (
 from app.intelligence.extractor import extract_action_items_from_segments, generate_meeting_summary
 from app.intelligence.rag import answer_conversation_question, semantic_retrieve
 from app.services.auth import get_current_user
+from app.services.security import rate_limit_expensive
 
 router = APIRouter(prefix="/api", tags=["intelligence"])
 
@@ -297,7 +298,7 @@ async def _load_user_transcript_records(
     ]
 
 
-@router.post("/chat")
+@router.post("/chat", dependencies=[Depends(rate_limit_expensive)])
 async def chat_with_conversations(
     payload: ChatQuestionRequest,
     current_user: User = Depends(get_current_user),

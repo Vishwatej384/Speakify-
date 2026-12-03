@@ -51,6 +51,49 @@ async def test_summary_and_rag_grounding() -> None:
     assert rag_miss["grounded"] is False
 
 
+@pytest.mark.asyncio
+async def test_multilingual_telugu_english_rag_retrieval() -> None:
+    segs = [
+        {
+            "id": "0",
+            "session_id": "s1",
+            "session_title": "Telugu-English Sync",
+            "text": "Good afternoon everyone. Let us review the sprint.",
+            "speaker_label": "Speaker 1",
+            "start_time": 0.0,
+            "end_time": 4.0,
+            "language": "en",
+        },
+        {
+            "id": "1",
+            "session_id": "s1",
+            "session_title": "Telugu-English Sync",
+            "text": "The demo is on Friday. వీడియో నేను గురువారం సాయంత్రానికి పంపిస్తాను.",
+            "speaker_label": "Speaker 2",
+            "start_time": 5.0,
+            "end_time": 11.0,
+            "language": "te",
+        },
+        {
+            "id": "2",
+            "session_id": "s1",
+            "session_title": "Telugu-English Sync",
+            "text": "Tejas, complete the backend API before 5 PM.",
+            "speaker_label": "Speaker 3",
+            "start_time": 12.0,
+            "end_time": 16.0,
+            "language": "en",
+        },
+    ]
+    en_to_te = await answer_conversation_question("When will the video be sent?", segs)
+    assert en_to_te["grounded"] is True
+    assert en_to_te["citations"][0]["segment_id"] == "1"
+
+    te_to_te = await answer_conversation_question("వీడియో ఎప్పుడు పంపిస్తారు?", segs)
+    assert te_to_te["grounded"] is True
+    assert te_to_te["citations"][0]["segment_id"] == "1"
+
+
 def test_export_all_six_formats() -> None:
     meta = {"title": "Test Meeting", "created_at": "2026-12-03", "inference_mode": "adaptive"}
     segs = [

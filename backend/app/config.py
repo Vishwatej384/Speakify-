@@ -158,7 +158,7 @@ class Settings(BaseSettings):
     translation_enabled: bool = True
     translation_backend: str = "auto"
 
-    embedding_model: str = "all-MiniLM-L6-v2"
+    embedding_model: str = "intfloat/multilingual-e5-small"
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "llama3.2"
 
@@ -181,6 +181,11 @@ class Settings(BaseSettings):
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
+    from app.services.security import resolve_effective_secret_key
+
     settings = Settings()
     settings.ensure_directories()
+    settings.secret_key = resolve_effective_secret_key(
+        settings.secret_key, settings.env, DATA_DIR
+    )
     return settings

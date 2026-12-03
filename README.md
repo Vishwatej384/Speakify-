@@ -98,23 +98,32 @@ docker compose up --build
 - [WebSocket Protocol](docs/WEBSOCKET_PROTOCOL.md)
 - [Database Schema](docs/DATABASE_SCHEMA.md)
 - [Evaluation Methodology](docs/EVALUATION_METHODOLOGY.md)
+- [Real-World Consented Evaluation Protocol](docs/REAL_WORLD_EVALUATION_PROTOCOL.md)
+- [Manual Microphone Testing Checklist](docs/MANUAL_MIC_TESTING.md)
 - [Deployment & Troubleshooting](docs/DEPLOYMENT.md)
 
 ---
 
-## Measured Baseline Benchmarks (`[SYNTHETIC]` TTS Fixture)
+## Measured Apple M4 Benchmarks (`[SYNTHETIC]` TTS Fixtures)
 
-Executed on **Apple M4 (16 GB RAM)** using `faster-whisper` (`tiny`, `int8`, CPU) against `datasets/synthetic/en_demo_fixture.wav` (`scripts/run_benchmarks.py`):
+Executed natively on **Apple M4 (16 GB RAM)** with Metal GPU acceleration (`mlx-whisper`, warm weights) via `scripts/run_benchmarks.py`:
 
-| Experiment | WER | CER | Critical Info Acc | Median Latency | P95 Latency | RTF |
-|---|---:|---:|---:|---:|---:|---:|
-| `fixed_clean` (2.0s fixed window) | 43.75% | 16.09% | 75.0% | 469.6 ms | 1277.5 ms | 0.233x |
-| `adaptive_clean` (Adaptive Engine) | 43.75% | 24.14% | 75.0% | 534.0 ms | **817.5 ms** | 0.291x |
-| `noisy_raw_ns_off` (6 dB SNR, Raw) | 68.75% | 41.38% | 50.0% | 1674.1 ms | 2703.5 ms | 0.594x |
-| `noisy_ns_on` (6 dB SNR, Spectral NS) | **56.25%** | **24.14%** | **75.0%** | **554.9 ms** | **1921.7 ms** | 0.607x |
-| `vocab_enabled` (6 dB SNR + Vocab Prompt) | **37.50%** | **21.84%** | 50.0% | 521.6 ms | 1925.1 ms | 0.881x |
+| Experiment | Model | WER | Raw WER | CER | DER | ASR Inf (Med) | E2E Cap (Med) | RTF |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| English Quiet (`fixed`) | `mlx small` | 6.25% | 18.75% | 3.57% | — | 470.7 ms | 515.3 ms | 0.387x |
+| English Quiet (`adaptive`) | `mlx small` | **0.00%** | 12.50% | **0.00%** | — | 687.1 ms | 1204.8 ms | **0.418x** |
+| Multi-Speaker (`adaptive`) | `mlx small` | 4.55% | 13.64% | 2.92% | **0.00%** | 486.5 ms | 1032.4 ms | **0.325x** |
+| Noisy 6 dB (`fixed`, NS on) | `mlx small` | 37.50% | — | 25.00% | — | 469.8 ms | 507.1 ms | 0.475x |
+| Noisy 6 dB (`adaptive`, NS on) | `mlx small` | **25.00%** | — | **19.10%** | — | 1500.0 ms | 2058.9 ms | **0.608x** |
+| Telugu–English (`adaptive`) | `mlx small` | 60.00% | 70.00% | 74.24% | — | 2522.3 ms | 3208.0 ms | 1.018x |
+| Telugu–English (`adaptive`) | `mlx large-v3-turbo` | **10.00%** | **20.00%** | **9.09%** | — | 5363.1 ms | 7037.1 ms | 2.230x |
 
-> Note: These numbers are measured on a `[SYNTHETIC]` macOS TTS fixture with `tiny` CPU weights to verify the pipeline end-to-end. Real-world human speech accuracy with `small` / `mlx-whisper` should be evaluated using consented recordings in `datasets/consented/`.
+### Key Empirical Takeaways
+- **Real-Time Live Captions**: `mlx small` runs at **0.32x–0.61x RTF** (faster than real time) with **0.0% WER** on clean English and **0.0% DER** on multi-speaker turns.
+- **Telugu–English Native Script Preservation**: `tiny`/`base`/`small` often transliterate Telugu into Roman script (`Guruvaram`), whereas `large-v3-turbo` preserves Telugu Unicode script (`వీడియో నేను గురువారం సాయంత్రానికి పంపిస్తాను`) at **10.0% WER / 9.09% CER** (best suited for Accuracy Mode or asynchronous audio uploads on 16 GB RAM).
+- **Multilingual RAG Embeddings**: `intfloat/multilingual-e5-small` achieved **4/4 Recall@1** on cross-lingual English ↔ Telugu retrieval, outperforming `paraphrase-multilingual-MiniLM-L12-v2` (2/4, lacks Telugu coverage) and `all-MiniLM-L6-v2` (missed English→Telugu semantic match).
+
+> Note: Automated benchmarks above use `[SYNTHETIC]` macOS TTS (`Rishi`, `Tara`, `Geeta`) fixtures. See [Real-World Evaluation Protocol](docs/REAL_WORLD_EVALUATION_PROTOCOL.md) and [Manual Mic Testing](docs/MANUAL_MIC_TESTING.md) for human evaluation procedures.
 
 ---
 

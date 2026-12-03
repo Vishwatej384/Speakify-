@@ -24,6 +24,7 @@ from app.config import ROOT_DIR, detect_hardware
 from app.database.engine import get_db
 from app.database.models import BenchmarkRun, SpeechSession, TranscriptSegment, User, VocabularyTerm
 from app.services.auth import get_current_user
+from app.services.security import rate_limit_expensive
 from app.speech.transcriber import get_shared_whisper_engine
 
 router = APIRouter(prefix="/api", tags=["analytics"])
@@ -181,7 +182,7 @@ async def get_analytics_overview(
     }
 
 
-@router.post("/analytics/run-experiment")
+@router.post("/analytics/run-experiment", dependencies=[Depends(rate_limit_expensive)])
 async def run_experiment(
     payload: BenchmarkExperimentRequest,
     current_user: User = Depends(get_current_user),
@@ -293,10 +294,13 @@ async def export_benchmarks(
                 "mode",
                 "noise_suppression",
                 "wer",
+                "raw_wer",
                 "cer",
                 "critical_info_accuracy",
-                "median_latency_ms",
-                "p95_latency_ms",
+                "median_inference_ms",
+                "p95_inference_ms",
+                "median_e2e_ms",
+                "p95_e2e_ms",
                 "rtf",
                 "avg_cpu_percent",
                 "peak_memory_mb",
@@ -314,10 +318,13 @@ async def export_benchmarks(
                     c.get("mode"),
                     c.get("noise_suppression"),
                     m.get("wer"),
+                    m.get("raw_wer"),
                     m.get("cer"),
                     m.get("critical_info_accuracy"),
                     m.get("median_latency_ms"),
                     m.get("p95_latency_ms"),
+                    m.get("median_e2e_ms"),
+                    m.get("p95_e2e_ms"),
                     m.get("rtf"),
                     m.get("avg_cpu_percent"),
                     m.get("peak_memory_mb"),
