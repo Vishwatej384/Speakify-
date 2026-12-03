@@ -110,6 +110,8 @@ class SpeechSession(Base):
     avg_latency_ms: Mapped[float] = mapped_column(Float, default=0.0)
     asr_backend_used: Mapped[str] = mapped_column(String(48), default="auto")
     asr_model_used: Mapped[str] = mapped_column(String(64), default="small")
+    workspace_notes: Mapped[str] = mapped_column(Text, default="")
+    agenda_json: Mapped[list] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
@@ -276,4 +278,92 @@ class BenchmarkRun(Base):
     metrics_json: Mapped[dict] = mapped_column(JSON, default=dict)
     hardware_json: Mapped[dict] = mapped_column(JSON, default=dict)
     notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class ImportantFact(Base):
+    """Live or extracted critical fact (task, date, amount, commitment, question, person)."""
+
+    __tablename__ = "important_facts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("speech_sessions.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    category: Mapped[str] = mapped_column(String(32), default="commitment")
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    speaker_label: Mapped[str] = mapped_column(String(64), default="Speaker 1")
+    source_timestamp: Mapped[float] = mapped_column(Float, default=0.0)
+    source_quote: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(24), default="pending")  # pending | confirmed | rejected
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class DecisionRecord(Base):
+    """Dedicated structured Decision Log entry distinct from Action Items."""
+
+    __tablename__ = "decisions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("speech_sessions.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    speaker_label: Mapped[str] = mapped_column(String(64), default="Speaker 1")
+    source_timestamp: Mapped[float] = mapped_column(Float, default=0.0)
+    source_quote: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(24), default="pending")  # pending | confirmed | rejected
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class SessionBookmark(Base):
+    """Manual or auto-suggested timestamp bookmark with notes inside a session."""
+
+    __tablename__ = "bookmarks"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("speech_sessions.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    segment_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    timestamp: Mapped[float] = mapped_column(Float, default=0.0)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    note: Mapped[str] = mapped_column(Text, default="")
+    bookmark_type: Mapped[str] = mapped_column(String(32), default="manual")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class TranscriptRevision(Base):
+    """Audit trail of manual transcript corrections + opt-in local dataset flags."""
+
+    __tablename__ = "transcript_revisions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    segment_id: Mapped[str] = mapped_column(
+        ForeignKey("transcript_segments.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("speech_sessions.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    previous_text: Mapped[str] = mapped_column(Text, nullable=False)
+    new_text: Mapped[str] = mapped_column(Text, nullable=False)
+    previous_speaker: Mapped[str] = mapped_column(String(64), default="Speaker 1")
+    new_speaker: Mapped[str] = mapped_column(String(64), default="Speaker 1")
+    previous_language: Mapped[str] = mapped_column(String(16), default="en")
+    new_language: Mapped[str] = mapped_column(String(16), default="en")
+    reason: Mapped[str] = mapped_column(String(120), default="manual_edit")
+    opt_in_dataset: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

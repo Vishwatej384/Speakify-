@@ -80,6 +80,8 @@ async def init_db() -> None:
                 ("speech_sessions", "expected_languages_json", "JSON DEFAULT '[\"en\"]'"),
                 ("speech_sessions", "primary_language", "VARCHAR(16) DEFAULT 'en'"),
                 ("speech_sessions", "expected_speaker_count", "INTEGER"),
+                ("speech_sessions", "workspace_notes", "TEXT DEFAULT ''"),
+                ("speech_sessions", "agenda_json", "JSON DEFAULT '[]'"),
                 ("transcript_segments", "unexpected_script", "BOOLEAN DEFAULT 0"),
                 ("transcript_segments", "unexpected_scripts_json", "JSON DEFAULT '[]'"),
                 ("transcript_segments", "preprocessing_ms", "FLOAT DEFAULT 0.0"),
