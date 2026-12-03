@@ -46,3 +46,8 @@ logs/
 .DS_Store
 .vscode/
 .idea/
+
+# TypeScript incremental cache
+*.tsbuildinfo
+data/.jwt_secret
+

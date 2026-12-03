@@ -1,37 +1,50 @@
-"""Adaptive Speech Inference Engine — Speakify's primary engineering contribution.
+"""Hybrid Adaptive Speech Inference Engine — Speakify's signature engineering system.
 
-Dynamically balances latency vs. transcription accuracy by monitoring:
-- Audio SNR & noise floor
-- Queue depth / backpressure
-- Host CPU & RAM utilization
-- Speech pause boundaries (VAD endpointing + low-energy valley alignment)
-- Model token log-prob uncertainty & critical entities
+Supports three user-facing modes plus an internal benchmark baseline:
+- `fast` (Fast): Short low-latency windows, rapid preliminary partials, beam=1
+- `balanced` (Balanced, alias `adaptive`): Dynamic pause-aligned segmentation +
+  queue/CPU/SNR adaptation + selective higher-quality reprocessing
+- `precision` (Precision, alias `accuracy`): Extended VAD-endpointed windows + beam=4 + reprocessing
+- `fixed`: Internal 2.0s fixed-window baseline for reproducible research benchmarking
 
-Distinguishes pure ASR `inference_ms` from `preprocessing_ms` and `e2e_latency_ms`
-(chunk arrival to caption emission).
+Integrates constrained multilingual language identification with hysteresis,
+silence-hallucination suppression, and unexpected-script recovery.
 """
 
 from __future__ import annotations
 
 import asyncio
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Literal
 
 import numpy as np
 import psutil
 
 from app.audio.preprocessing import SAMPLE_RATE, AudioMetrics, AudioPreprocessor
-from app.speech.language_utils import extract_critical_entities
+from app.speech.language_utils import LanguageHysteresisTracker, extract_critical_entities
 from app.speech.stabilizer import TranscriptStabilizer
 from app.speech.transcriber import TranscriptionResult, WhisperEngine
 
-InferenceMode = Literal["fixed", "fast", "accuracy", "adaptive"]
+InferenceMode = Literal["fixed", "fast", "balanced", "precision", "adaptive", "accuracy"]
+
+
+def normalize_inference_mode(mode: str) -> Literal["fixed", "fast", "balanced", "precision"]:
+    """Map legacy ('adaptive', 'accuracy') and V2 mode names consistently."""
+    mapping = {
+        "adaptive": "balanced",
+        "balanced": "balanced",
+        "accuracy": "precision",
+        "precision": "precision",
+        "fast": "fast",
+        "fixed": "fixed",
+    }
+    return mapping.get(mode, "balanced")  # type: ignore[return-value]
 
 
 @dataclass
 class EngineTelemetry:
-    """Real-time diagnostic telemetry emitted by the Adaptive Inference Engine."""
+    """Real-time diagnostic telemetry emitted by the Hybrid Inference Engine."""
 
     mode: str
     target_window_sec: float
@@ -44,9 +57,11 @@ class EngineTelemetry:
     last_inference_ms: float
     last_e2e_latency_ms: float
     last_confidence: float
+    active_language: str
     reprocess_count: int
     partial_count: int
     final_count: int
+    hallucinations_filtered: int
     strategy_reason: str
 
     def to_dict(self) -> dict:
@@ -75,40 +90,62 @@ class EmittedCaption:
     snr_db: float
     overlapping_speech: bool
     reprocessed: bool
-    audio_segment: np.ndarray  # Passed downstream to diarizer
+    audio_segment: np.ndarray
+    unexpected_script: bool = False
+    unexpected_scripts_found: list[str] = field(default_factory=list)
 
 
 class AdaptiveInferenceEngine:
-    """Adaptive audio segmentation, selective reprocessing, and caption stabilization."""
+    """Hybrid audio segmentation, constrained language hysteresis, reprocessing, and stabilization."""
 
     def __init__(
         self,
         whisper: WhisperEngine,
         preprocessor: AudioPreprocessor,
         *,
-        mode: InferenceMode = "adaptive",
-        language: str = "auto",
+        mode: InferenceMode = "balanced",
+        language: str = "en",
+        constraint_mode: str = "single",
+        expected_languages: list[str] | None = None,
+        primary_language: str | None = None,
         noise_suppression: bool = True,
         vocabulary_prompt: str | None = None,
+        precision_whisper: WhisperEngine | None = None,
     ) -> None:
         self.whisper = whisper
+        self.precision_whisper = precision_whisper
         self.preprocessor = preprocessor
         self.stabilizer = TranscriptStabilizer()
 
-        self.mode: InferenceMode = mode
+        self.mode = normalize_inference_mode(mode)
         self.language: str = language
         self.noise_suppression: bool = noise_suppression
         self.vocabulary_prompt: str | None = vocabulary_prompt
 
+        eff_primary = primary_language or ("en" if language == "auto" else language)
+        eff_expected = expected_languages or [eff_primary]
+        if language == "auto" and expected_languages is None and constraint_mode == "single":
+            eff_constraint = "unrestricted"
+        else:
+            eff_constraint = constraint_mode
+
+        self.hysteresis = LanguageHysteresisTracker(
+            constraint_mode=eff_constraint,
+            expected_languages=eff_expected,
+            primary_language=eff_primary,
+        )
+
         self._buffer: list[np.ndarray] = []
         self._buffer_samples: int = 0
+        self._buffer_speech_chunks: int = 0
+        self._buffer_total_chunks: int = 0
+        self._buffer_rms_accum: list[float] = []
         self._buffer_start_time: float = 0.0
         self._buffer_first_arrival_monotonic: float = 0.0
         self._silence_samples: int = 0
         self._last_partial_emit_ts: float = 0.0
 
-        # Adaptive state
-        self._target_window_sec: float = self._initial_window_for_mode(mode)
+        self._target_window_sec: float = self._initial_window_for_mode(self.mode)
         self._last_preprocessing_ms: float = 0.0
         self._last_inference_ms: float = 0.0
         self._last_e2e_latency_ms: float = 0.0
@@ -116,24 +153,40 @@ class AdaptiveInferenceEngine:
         self._reprocess_count: int = 0
         self._partial_count: int = 0
         self._final_count: int = 0
+        self._hallucinations_filtered: int = 0
         self._strategy_reason: str = "Nominal initialization"
         self._recent_context_audio: np.ndarray = np.zeros(0, dtype=np.float32)
 
     @staticmethod
-    def _initial_window_for_mode(mode: InferenceMode) -> float:
+    def _initial_window_for_mode(mode: str) -> float:
         return {
             "fixed": 2.0,
             "fast": 1.1,
-            "accuracy": 3.5,
-            "adaptive": 2.4,
-        }.get(mode, 2.4)
+            "balanced": 2.3,
+            "precision": 3.5,
+        }.get(mode, 2.3)
 
     def set_mode(self, mode: InferenceMode) -> None:
-        self.mode = mode
-        self._target_window_sec = self._initial_window_for_mode(mode)
+        self.mode = normalize_inference_mode(mode)
+        self._target_window_sec = self._initial_window_for_mode(self.mode)
+
+    def update_language_policy(
+        self,
+        *,
+        language: str | None = None,
+        constraint_mode: str | None = None,
+        expected_languages: list[str] | None = None,
+        primary_language: str | None = None,
+    ) -> None:
+        if language is not None:
+            self.language = language
+        self.hysteresis.update_config(
+            constraint_mode=constraint_mode,
+            expected_languages=expected_languages,
+            primary_language=primary_language,
+        )
 
     def _build_initial_prompt(self) -> str | None:
-        """Combine personalized vocabulary terms with recent stabilized caption context."""
         parts: list[str] = []
         if self.vocabulary_prompt:
             parts.append(self.vocabulary_prompt.strip())
@@ -146,16 +199,15 @@ class AdaptiveInferenceEngine:
     def _compute_adaptive_window(
         self, metrics: AudioMetrics, queue_depth: int
     ) -> tuple[float, float, int, str]:
-        """Compute (target_window_sec, max_window_sec, beam_size, reason)."""
         cpu = psutil.cpu_percent(interval=None)
         if self.mode == "fixed":
-            return 2.0, 2.0, 1, "Fixed 2.0s baseline window"
+            return 2.0, 2.0, 1, "Fixed 2.0s benchmark baseline"
         if self.mode == "fast":
             return 1.1, 1.8, 1, "Fast mode: low-latency 1.1s chunks"
-        if self.mode == "accuracy":
-            return 3.5, 5.0, 4, "Accuracy mode: extended 3.5s VAD-aligned beam=4"
+        if self.mode == "precision":
+            return 3.5, 5.0, 4, "Precision mode: extended 3.5s VAD-aligned beam=4"
 
-        window = 2.4
+        window = 2.3
         max_window = 3.8
         beam = 2
         reasons: list[str] = []
@@ -213,11 +265,13 @@ class AdaptiveInferenceEngine:
 
         self._buffer.append(processed)
         self._buffer_samples += len(processed)
-
+        self._buffer_total_chunks += 1
         if metrics.is_speech:
+            self._buffer_speech_chunks += 1
             self._silence_samples = 0
         else:
             self._silence_samples += len(processed)
+        self._buffer_rms_accum.append(metrics.rms)
 
         buffer_sec = self._buffer_samples / SAMPLE_RATE
         silence_sec = self._silence_samples / SAMPLE_RATE
@@ -231,13 +285,14 @@ class AdaptiveInferenceEngine:
             if buffer_sec >= max_sec:
                 should_finalize = True
             elif buffer_sec >= target_sec and (not metrics.is_speech or metrics.rms < 0.025):
-                # Avoid slicing mid-syllable during active energetic speech
                 should_finalize = True
             elif buffer_sec >= min_speech_flush and silence_sec >= 0.45:
                 should_finalize = True
 
         now = time.monotonic()
-        # Skip heavy intermediate partial decoding if model inference exceeds 1.2s
+        speech_ratio = self._buffer_speech_chunks / max(1, self._buffer_total_chunks)
+        mean_rms = float(np.mean(self._buffer_rms_accum)) if self._buffer_rms_accum else metrics.rms
+
         if (
             not should_finalize
             and self.mode != "fixed"
@@ -252,10 +307,18 @@ class AdaptiveInferenceEngine:
                 self.whisper.transcribe,
                 partial_audio,
                 language=self.language,
+                constraint_mode=self.hysteresis.constraint_mode,
+                expected_languages=self.hysteresis.expected_languages,
+                primary_language=self.hysteresis.primary_language,
+                hysteresis=self.hysteresis,
                 beam_size=1,
                 initial_prompt=self._build_initial_prompt(),
                 snr_db=metrics.snr_db,
+                speech_frame_ratio=speech_ratio,
+                rms=mean_rms,
             )
+            if res.silence_hallucination_filtered:
+                self._hallucinations_filtered += 1
             partial_text = self.stabilizer.stabilize_partial(res.text)
             if partial_text:
                 self._partial_count += 1
@@ -283,6 +346,8 @@ class AdaptiveInferenceEngine:
                         overlapping_speech=metrics.overlapping_speech,
                         reprocessed=False,
                         audio_segment=partial_audio,
+                        unexpected_script=res.unexpected_script,
+                        unexpected_scripts_found=res.unexpected_scripts_found,
                     )
                 )
 
@@ -321,7 +386,6 @@ class AdaptiveInferenceEngine:
     def _extract_new_words_after_context(
         words: list[dict], context_sec: float, fallback_text: str
     ) -> str:
-        """Strip context-prefix audio words when selective reprocessing prepends prior audio."""
         if not words:
             return fallback_text
         kept = [
@@ -344,6 +408,8 @@ class AdaptiveInferenceEngine:
         segment_audio = np.concatenate(self._buffer)
         start_time = self._buffer_start_time
         first_arrival = self._buffer_first_arrival_monotonic or time.monotonic()
+        speech_ratio = self._buffer_speech_chunks / max(1, self._buffer_total_chunks)
+        mean_rms = float(np.mean(self._buffer_rms_accum)) if self._buffer_rms_accum else metrics.rms
         self._reset_buffer()
 
         seg_prob = self.preprocessor.vad.speech_probability(segment_audio, SAMPLE_RATE)
@@ -351,22 +417,41 @@ class AdaptiveInferenceEngine:
             return None
 
         prompt = self._build_initial_prompt()
+        active_asr = (
+            self.precision_whisper
+            if (self.mode == "precision" and self.precision_whisper is not None)
+            else self.whisper
+        )
+
         res: TranscriptionResult = await asyncio.to_thread(
-            self.whisper.transcribe,
+            active_asr.transcribe,
             segment_audio,
             language=self.language,
+            constraint_mode=self.hysteresis.constraint_mode,
+            expected_languages=self.hysteresis.expected_languages,
+            primary_language=self.hysteresis.primary_language,
+            hysteresis=self.hysteresis,
             beam_size=beam_size,
             initial_prompt=prompt,
             snr_db=metrics.snr_db,
+            speech_frame_ratio=speech_ratio,
+            rms=mean_rms,
         )
+        if res.silence_hallucination_filtered:
+            self._hallucinations_filtered += 1
+            return None
+
         total_inference_ms = res.inference_ms
         reprocessed = False
 
-        # Selective reprocessing when confidence is low and queue permits
         if (
-            self.mode in ("adaptive", "accuracy")
+            self.mode in ("balanced", "precision")
             and res.text
-            and (res.confidence < 0.62 or any(e.get("needs_confirmation") for e in res.entities))
+            and (
+                res.confidence < 0.62
+                or res.unexpected_script
+                or any(e.get("needs_confirmation") for e in res.entities)
+            )
             and queue_depth < 10
             and self._recent_context_audio.size >= int(0.5 * SAMPLE_RATE)
         ):
@@ -374,15 +459,21 @@ class AdaptiveInferenceEngine:
             ctx_dur_sec = len(ctx_tail) / SAMPLE_RATE
             combined = np.concatenate([ctx_tail, segment_audio])
             re_res = await asyncio.to_thread(
-                self.whisper.transcribe,
+                active_asr.transcribe,
                 combined,
                 language=self.language,
+                constraint_mode=self.hysteresis.constraint_mode,
+                expected_languages=self.hysteresis.expected_languages,
+                primary_language=self.hysteresis.primary_language,
+                hysteresis=self.hysteresis,
                 beam_size=max(3, beam_size + 1),
                 initial_prompt=prompt,
                 snr_db=metrics.snr_db,
+                speech_frame_ratio=max(0.25, speech_ratio),
+                rms=mean_rms,
             )
             total_inference_ms += re_res.inference_ms
-            if re_res.text and re_res.confidence > res.confidence + 0.05:
+            if re_res.text and not re_res.unexpected_script and re_res.confidence > res.confidence + 0.05:
                 stripped = self._extract_new_words_after_context(
                     re_res.words, ctx_dur_sec, re_res.text
                 )
@@ -426,11 +517,16 @@ class AdaptiveInferenceEngine:
             overlapping_speech=metrics.overlapping_speech,
             reprocessed=reprocessed,
             audio_segment=segment_audio,
+            unexpected_script=res.unexpected_script,
+            unexpected_scripts_found=res.unexpected_scripts_found,
         )
 
     def _reset_buffer(self) -> None:
         self._buffer.clear()
         self._buffer_samples = 0
+        self._buffer_speech_chunks = 0
+        self._buffer_total_chunks = 0
+        self._buffer_rms_accum.clear()
         self._silence_samples = 0
         self._buffer_first_arrival_monotonic = 0.0
 
@@ -447,8 +543,10 @@ class AdaptiveInferenceEngine:
             last_inference_ms=round(self._last_inference_ms, 1),
             last_e2e_latency_ms=round(self._last_e2e_latency_ms, 1),
             last_confidence=round(self._last_confidence, 3),
+            active_language=self.hysteresis.active_language,
             reprocess_count=self._reprocess_count,
             partial_count=self._partial_count,
             final_count=self._final_count,
+            hallucinations_filtered=self._hallucinations_filtered,
             strategy_reason=self._strategy_reason,
         )
