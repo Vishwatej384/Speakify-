@@ -7,6 +7,10 @@ interface AuthContextValue {
   loading: boolean
   theme: 'dark' | 'light' | 'high-contrast'
   setTheme: (theme: 'dark' | 'light' | 'high-contrast') => void
+  reducedMotion: boolean
+  setReducedMotion: (val: boolean) => void
+  largeText: boolean
+  setLargeText: (val: boolean) => void
   login: (identifier: string, password: string) => Promise<void>
   signup: (payload: {
     email: string
@@ -116,6 +120,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null)
   }
 
+  const [reducedMotion, setReducedMotionState] = useState<boolean>(() => {
+    try {
+      return typeof localStorage?.getItem === 'function' && localStorage.getItem('speakify_reduced_motion') === '1'
+    } catch {
+      return false
+    }
+  })
+  const [largeText, setLargeTextState] = useState<boolean>(() => {
+    try {
+      return typeof localStorage?.getItem === 'function' && localStorage.getItem('speakify_large_text') === '1'
+    } catch {
+      return false
+    }
+  })
+
+  const setReducedMotion = useCallback((val: boolean) => {
+    document.documentElement.classList.toggle('reduced-motion', val)
+    try {
+      localStorage?.setItem('speakify_reduced_motion', val ? '1' : '0')
+    } catch {
+      // ignore
+    }
+    setReducedMotionState(val)
+  }, [])
+
+  const setLargeText = useCallback((val: boolean) => {
+    document.documentElement.classList.toggle('large-text', val)
+    try {
+      localStorage?.setItem('speakify_large_text', val ? '1' : '0')
+    } catch {
+      // ignore
+    }
+    setLargeTextState(val)
+  }, [])
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('reduced-motion', reducedMotion)
+    document.documentElement.classList.toggle('large-text', largeText)
+  }, [reducedMotion, largeText])
+
   return (
     <AuthContext.Provider
       value={{
@@ -123,6 +167,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loading,
         theme,
         setTheme: applyTheme,
+        reducedMotion,
+        setReducedMotion,
+        largeText,
+        setLargeText,
         login,
         signup,
         logout,

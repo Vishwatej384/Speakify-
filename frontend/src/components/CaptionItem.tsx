@@ -1,6 +1,13 @@
 import React, { useState } from 'react'
-import { AlertTriangle, Check, Edit3, Play, RefreshCw, Sparkles, X } from 'lucide-react'
+import { AlertTriangle, Bookmark, Check, Edit3, Play, RefreshCw, Sparkles, X } from 'lucide-react'
 import type { DetectedEntity, TranscriptSegment } from '@/types'
+
+const SPEAKER_SHAPES = ['●', '▲', '■', '◆', '★', '✚']
+function speakerShape(label: string): string {
+  let sum = 0
+  for (let i = 0; i < label.length; i++) sum += label.charCodeAt(i)
+  return SPEAKER_SHAPES[sum % SPEAKER_SHAPES.length]
+}
 
 function formatTime(sec: number): string {
   const m = Math.floor(sec / 60)
@@ -54,7 +61,13 @@ interface CaptionItemProps {
   translationLayout?: 'stacked' | 'side-by-side'
   fontSizePx?: number
   speakerColorMap?: Record<string, string>
-  onEdit?: (segmentId: string, newText: string, speakerLabel?: string) => Promise<void>
+  onEdit?: (
+    segmentId: string,
+    newText: string,
+    speakerLabel?: string,
+    meta?: { language?: string; optInDataset?: boolean }
+  ) => Promise<void>
+  onBookmark?: (segment: TranscriptSegment) => void
   onJumpAudio?: (timeSec: number) => void
   readOnly?: boolean
 }
@@ -65,11 +78,14 @@ export const CaptionItem: React.FC<CaptionItemProps> = ({
   fontSizePx = 15,
   speakerColorMap = {},
   onEdit,
+  onBookmark,
   onJumpAudio,
   readOnly = false,
 }) => {
   const [editing, setEditing] = useState(false)
   const [draftText, setDraftText] = useState(segment.text)
+  const [draftLang, setDraftLang] = useState(segment.language)
+  const [optInDataset, setOptInDataset] = useState(false)
   const [saving, setSaving] = useState(false)
 
   const color =
@@ -81,7 +97,10 @@ export const CaptionItem: React.FC<CaptionItemProps> = ({
     if (!onEdit || !draftText.trim()) return
     setSaving(true)
     try {
-      await onEdit(segment.id, draftText.trim(), segment.speaker_label)
+      await onEdit(segment.id, draftText.trim(), segment.speaker_label, {
+        language: draftLang,
+        optInDataset,
+      })
       setEditing(false)
     } finally {
       setSaving(false)
@@ -107,6 +126,9 @@ export const CaptionItem: React.FC<CaptionItemProps> = ({
             className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold text-white"
             style={{ backgroundColor: color }}
           >
+            <span aria-hidden="true" className="text-[10px]">
+              {speakerShape(segment.speaker_label)}
+            </span>
             {segment.speaker_label}
             {segment.speaker_uncertain && (
               <span title="Speaker attribution uncertain" className="opacity-85">
@@ -169,11 +191,23 @@ export const CaptionItem: React.FC<CaptionItemProps> = ({
           >
             {confPct}% conf
           </span>
+          {!readOnly && onBookmark && segment.is_final && (
+            <button
+              type="button"
+              onClick={() => onBookmark(segment)}
+              aria-label="Bookmark caption moment"
+              title="Save timestamp bookmark"
+              className="p-1 rounded-lg text-[var(--text-secondary)] hover:text-amber-400 hover:bg-[var(--bg-elevated)]"
+            >
+              <Bookmark className="h-3.5 w-3.5" />
+            </button>
+          )}
           {!readOnly && onEdit && segment.is_final && !editing && (
             <button
               type="button"
               onClick={() => {
                 setDraftText(segment.text)
+                setDraftLang(segment.language)
                 setEditing(true)
               }}
               aria-label="Edit and confirm caption"
@@ -200,22 +234,48 @@ export const CaptionItem: React.FC<CaptionItemProps> = ({
             rows={2}
             className="w-full rounded-lg border border-violet-500/50 bg-[var(--bg-app)] p-2.5 text-sm focus:outline-none"
           />
-          <div className="flex items-center gap-2 justify-end">
-            <button
-              type="button"
-              onClick={() => setEditing(false)}
-              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-3 py-1 text-xs"
-            >
-              <X className="h-3.5 w-3.5" /> Cancel
-            </button>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => void handleSave()}
-              className="inline-flex items-center gap-1 rounded-lg bg-violet-600 px-3 py-1 text-xs font-medium text-white"
-            >
-              <Check className="h-3.5 w-3.5" /> {saving ? 'Saving...' : 'Confirm Edit'}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-3">
+              <label className="inline-flex items-center gap-1.5">
+                <span className="text-[var(--text-secondary)]">Lang:</span>
+                <select
+                  value={draftLang}
+                  onChange={(e) => setDraftLang(e.target.value)}
+                  className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2 py-0.5 text-xs"
+                >
+                  <option value="en">EN</option>
+                  <option value="te">TE</option>
+                  <option value="hi">HI</option>
+                  <option value="ta">TA</option>
+                </select>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)]">
+                <input
+                  type="checkbox"
+                  checked={optInDataset}
+                  onChange={(e) => setOptInDataset(e.target.checked)}
+                  className="accent-violet-600"
+                />
+                <span>Opt-in to local evaluation dataset</span>
+              </label>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setEditing(false)}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-3 py-1 text-xs"
+              >
+                <X className="h-3.5 w-3.5" /> Cancel
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSave()}
+                className="inline-flex items-center gap-1 rounded-lg bg-violet-600 px-3 py-1 text-xs font-medium text-white"
+              >
+                <Check className="h-3.5 w-3.5" /> {saving ? 'Saving...' : 'Confirm Edit'}
+              </button>
+            </div>
           </div>
         </div>
       ) : (

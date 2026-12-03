@@ -58,8 +58,28 @@
   background: rgba(139, 92, 246, 0.5);
 }
 
-/* WCAG 2.2 AA focus rings */
+/* WCAG 2.2 AA focus rings & motion/scale presets */
 :focus-visible {
   outline: 2px solid #8b5cf6;
   outline-offset: 2px;
+}
+
+html.large-text {
+  font-size: 18px;
+}
+
+html.reduced-motion *,
+html.reduced-motion *::before,
+html.reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

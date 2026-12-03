@@ -5,7 +5,7 @@ import { useAuth } from '@/stores/AuthContext'
 import { useToast } from '@/components/Toast'
 
 export const SettingsPage: React.FC = () => {
-  const { user, refreshUser, theme, setTheme } = useAuth()
+  const { user, refreshUser, theme, setTheme, reducedMotion, setReducedMotion, largeText, setLargeText } = useAuth()
   const { notify } = useToast()
 
   const [fullName, setFullName] = useState(user?.full_name || '')
@@ -164,8 +164,8 @@ export const SettingsPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center justify-between pt-2">
-          <div className="flex items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
             <span className="text-[var(--text-secondary)]">Theme:</span>
             {(['dark', 'light', 'high-contrast'] as const).map((t) => (
               <button
@@ -179,6 +179,24 @@ export const SettingsPage: React.FC = () => {
                 {t}
               </button>
             ))}
+            <label className="inline-flex items-center gap-1.5 cursor-pointer ml-2">
+              <input
+                type="checkbox"
+                checked={reducedMotion}
+                onChange={(e) => setReducedMotion(e.target.checked)}
+                className="accent-violet-600"
+              />
+              <span>Reduced Motion</span>
+            </label>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={largeText}
+                onChange={(e) => setLargeText(e.target.checked)}
+                className="accent-violet-600"
+              />
+              <span>Large Text</span>
+            </label>
           </div>
           <button
             type="submit"
