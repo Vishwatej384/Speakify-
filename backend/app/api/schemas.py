@@ -13,7 +13,7 @@ class SignupRequest(BaseModel):
     username: str = Field(min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_.-]+$")
     full_name: str = Field(min_length=2, max_length=120)
     password: str = Field(min_length=8, max_length=128)
-    preferred_language: str = Field(default="auto", max_length=16)
+    preferred_language: str = Field(default="en", max_length=16)
 
     @field_validator("email")
     @classmethod
@@ -32,7 +32,7 @@ class ProfileUpdateRequest(BaseModel):
     full_name: str | None = Field(default=None, min_length=2, max_length=120)
     preferred_language: str | None = Field(default=None, max_length=16)
     preferred_theme: Literal["dark", "light", "high-contrast"] | None = None
-    default_mode: Literal["fast", "accuracy", "adaptive", "fixed"] | None = None
+    default_mode: Literal["fast", "balanced", "precision", "adaptive", "accuracy", "fixed"] | None = None
 
 
 class PasswordChangeRequest(BaseModel):
@@ -49,8 +49,14 @@ class PrivacyUpdateRequest(BaseModel):
 
 class SessionCreateRequest(BaseModel):
     title: str = Field(default="Live Caption Session", min_length=1, max_length=200)
-    inference_mode: Literal["fast", "accuracy", "adaptive", "fixed"] = "adaptive"
-    language_mode: str = Field(default="auto", max_length=16)
+    session_purpose: str = Field(default="general", max_length=120)
+    template_id: str | None = Field(default=None, max_length=48)
+    inference_mode: Literal["fast", "balanced", "precision", "adaptive", "accuracy", "fixed"] = "balanced"
+    language_mode: str = Field(default="en", max_length=16)
+    language_constraint_mode: Literal["single", "constrained_multi", "unrestricted"] = "single"
+    expected_languages: list[str] = Field(default_factory=lambda: ["en"])
+    primary_language: str = Field(default="en", max_length=16)
+    expected_speaker_count: int | None = Field(default=None, ge=1, le=20)
     translation_target: str | None = Field(default=None, max_length=16)
     noise_suppression: bool = True
     diarization_enabled: bool = True
@@ -60,8 +66,13 @@ class SessionCreateRequest(BaseModel):
 
 class SessionUpdateRequest(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
-    inference_mode: Literal["fast", "accuracy", "adaptive", "fixed"] | None = None
+    session_purpose: str | None = Field(default=None, max_length=120)
+    inference_mode: Literal["fast", "balanced", "precision", "adaptive", "accuracy", "fixed"] | None = None
     language_mode: str | None = Field(default=None, max_length=16)
+    language_constraint_mode: Literal["single", "constrained_multi", "unrestricted"] | None = None
+    expected_languages: list[str] | None = None
+    primary_language: str | None = Field(default=None, max_length=16)
+    expected_speaker_count: int | None = Field(default=None, ge=1, le=20)
     translation_target: str | None = Field(default=None, max_length=16)
     noise_suppression: bool | None = None
 

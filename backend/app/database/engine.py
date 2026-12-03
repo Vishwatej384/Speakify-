@@ -62,12 +62,34 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
 
 
 async def init_db() -> None:
-    """Create database tables if they do not exist."""
+    """Create database tables and safely apply backward-compatible column additions."""
+    from sqlalchemy import text
+
     from app.database import models  # noqa: F401
 
     engine = get_engine()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+
+        # Idempotent column upgrades for existing local SQLite databases
+        if get_settings().database_url.startswith("sqlite"):
+            migrations = [
+                ("speech_sessions", "session_purpose", "VARCHAR(120) DEFAULT 'general'"),
+                ("speech_sessions", "template_id", "VARCHAR(48)"),
+                ("speech_sessions", "language_constraint_mode", "VARCHAR(24) DEFAULT 'single'"),
+                ("speech_sessions", "expected_languages_json", "JSON DEFAULT '[\"en\"]'"),
+                ("speech_sessions", "primary_language", "VARCHAR(16) DEFAULT 'en'"),
+                ("speech_sessions", "expected_speaker_count", "INTEGER"),
+                ("transcript_segments", "unexpected_script", "BOOLEAN DEFAULT 0"),
+                ("transcript_segments", "unexpected_scripts_json", "JSON DEFAULT '[]'"),
+                ("transcript_segments", "preprocessing_ms", "FLOAT DEFAULT 0.0"),
+                ("transcript_segments", "e2e_latency_ms", "FLOAT DEFAULT 0.0"),
+            ]
+            for table, col, ddl in migrations:
+                rows = (await conn.execute(text(f"PRAGMA table_info({table})"))).fetchall()
+                existing_cols = {r[1] for r in rows}
+                if col not in existing_cols:
+                    await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}"))
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:

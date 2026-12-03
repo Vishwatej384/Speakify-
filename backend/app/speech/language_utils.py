@@ -252,6 +252,16 @@ class LanguageHysteresisTracker:
             }
 
         expected_probs = {lang: round(float(lang_probs.get(lang, 0.0)), 4) for lang in self.expected_languages}
+
+        # Acoustic family prior: Whisper often splits South-Asian phonetics across Indic language tokens
+        # (e.g. 'hi'/'kn'/'ta'/'ml') when 'te' is the expected regional language and P('en') is low.
+        indic_family = ("te", "hi", "ta", "kn", "ml", "mr", "gu", "pa", "bn")
+        indic_mass = sum(float(lang_probs.get(c, 0.0)) for c in indic_family)
+        expected_indic = [l for l in self.expected_languages if l in indic_family]
+        if expected_indic and float(lang_probs.get("en", 0.0)) < 0.12 and indic_mass >= 0.15:
+            target_indic = max(expected_indic, key=lambda l: expected_probs.get(l, 0.0))
+            expected_probs[target_indic] = round(max(expected_probs[target_indic], indic_mass), 4)
+
         best_expected = max(expected_probs, key=lambda k: expected_probs[k])
         best_prob = expected_probs[best_expected]
         active_prob = expected_probs.get(self.active_language, 0.0)

@@ -101,6 +101,7 @@ def detect_hardware() -> HardwareProfile:
     if mlx_ok:
         backend: Literal["mlx", "faster-whisper"] = "mlx"
         compute_type = "float16"
+        # small for ultra-fast <0.45x RTF; large-v3-turbo-q4 available for high-accuracy multilingual
         model = "small" if ram_gb >= 12 else "base"
     elif cuda_ok:
         backend = "faster-whisper"

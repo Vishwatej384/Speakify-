@@ -98,7 +98,7 @@ async def create_user_account(
     username: str,
     full_name: str,
     password: str,
-    preferred_language: str = "auto",
+    preferred_language: str = "en",
 ) -> User:
     """Register a new local user and initialize default privacy settings."""
     normalized_email = email.strip().lower()

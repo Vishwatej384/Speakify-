@@ -39,9 +39,9 @@ class User(Base):
     full_name: Mapped[str] = mapped_column(String(120), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(32), default="member")
-    preferred_language: Mapped[str] = mapped_column(String(16), default="auto")
+    preferred_language: Mapped[str] = mapped_column(String(16), default="en")
     preferred_theme: Mapped[str] = mapped_column(String(16), default="dark")
-    default_mode: Mapped[str] = mapped_column(String(24), default="adaptive")
+    default_mode: Mapped[str] = mapped_column(String(24), default="balanced")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(
@@ -89,10 +89,16 @@ class SpeechSession(Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
     title: Mapped[str] = mapped_column(String(200), nullable=False, default="Untitled Session")
+    session_purpose: Mapped[str] = mapped_column(String(120), default="general")
+    template_id: Mapped[str | None] = mapped_column(String(48), nullable=True)
     source_type: Mapped[str] = mapped_column(String(24), default="live_mic")  # live_mic | file_upload | demo
     status: Mapped[str] = mapped_column(String(24), default="idle")  # idle | live | paused | completed | failed
-    inference_mode: Mapped[str] = mapped_column(String(24), default="adaptive")  # fast | accuracy | adaptive
-    language_mode: Mapped[str] = mapped_column(String(16), default="auto")  # auto | en | te | hi | ta
+    inference_mode: Mapped[str] = mapped_column(String(24), default="balanced")  # fast | balanced | precision | fixed
+    language_mode: Mapped[str] = mapped_column(String(16), default="en")  # en | te | hi | ta | auto
+    language_constraint_mode: Mapped[str] = mapped_column(String(24), default="single")  # single | constrained_multi | unrestricted
+    expected_languages_json: Mapped[list] = mapped_column(JSON, default=lambda: ["en"])
+    primary_language: Mapped[str] = mapped_column(String(16), default="en")
+    expected_speaker_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     translation_target: Mapped[str | None] = mapped_column(String(16), nullable=True)
     noise_suppression: Mapped[bool] = mapped_column(Boolean, default=True)
     diarization_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -149,6 +155,8 @@ class TranscriptSegment(Base):
     language_confidence: Mapped[float] = mapped_column(Float, default=0.0)
     language_uncertain: Mapped[bool] = mapped_column(Boolean, default=False)
     code_switched: Mapped[bool] = mapped_column(Boolean, default=False)
+    unexpected_script: Mapped[bool] = mapped_column(Boolean, default=False)
+    unexpected_scripts_json: Mapped[list] = mapped_column(JSON, default=list)
     speaker_label: Mapped[str] = mapped_column(String(64), default="Speaker 1")
     speaker_uncertain: Mapped[bool] = mapped_column(Boolean, default=False)
     overlapping_speech: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -157,8 +165,10 @@ class TranscriptSegment(Base):
     is_edited: Mapped[bool] = mapped_column(Boolean, default=False)
     entities_json: Mapped[list] = mapped_column(JSON, default=list)
     words_json: Mapped[list] = mapped_column(JSON, default=list)
-    inference_mode: Mapped[str] = mapped_column(String(24), default="adaptive")
+    inference_mode: Mapped[str] = mapped_column(String(24), default="balanced")
+    preprocessing_ms: Mapped[float] = mapped_column(Float, default=0.0)
     inference_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    e2e_latency_ms: Mapped[float] = mapped_column(Float, default=0.0)
     snr_db: Mapped[float] = mapped_column(Float, default=0.0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
