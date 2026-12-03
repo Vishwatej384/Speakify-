@@ -51,7 +51,7 @@ def test_telugu_english_code_switch_detection() -> None:
     assert lang == "te"
     assert code_switched is True
     assert uncertain is False
-    assert unexp["unexpected_script"] is False
+    assert unexp["unexpected"] is False
 
 
 def test_language_mismatch_flags_uncertainty() -> None:

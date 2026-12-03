@@ -11,13 +11,13 @@ from fastapi.testclient import TestClient
 
 from app.audio.preprocessing import AudioPreprocessor
 from app.speech.adaptive_engine import AdaptiveInferenceEngine, normalize_inference_mode
-from app.speech.transcriber import WhisperEngine
 from app.speech.language_utils import (
     LanguageHysteresisTracker,
     detect_unexpected_scripts,
     evaluate_language_certainty,
     is_silence_hallucination,
 )
+from app.speech.transcriber import WhisperEngine
 
 
 def _make_wav_bytes(samples: np.ndarray, sample_rate: int = 16000) -> bytes:
@@ -137,7 +137,7 @@ def test_hybrid_engine_modes_and_normalization() -> None:
     assert normalize_inference_mode("fast") == "fast"
     assert normalize_inference_mode("fixed") == "fixed"
 
-    whisper = WhisperEngine(backend_override="faster_whisper", model_size_override="tiny")
+    whisper = WhisperEngine(backend="faster_whisper", model_size="tiny")
     pre = AudioPreprocessor()
     fast_engine = AdaptiveInferenceEngine(
         whisper, pre, mode="fast", constraint_mode="single", expected_languages=["en"], primary_language="en"
@@ -195,6 +195,7 @@ def test_pre_session_mic_diagnostics_endpoint(client: TestClient) -> None:
             "email": f"diag_{uid}@speakify.local",
             "username": f"diaguser_{uid}",
             "password": "StrongPassword123!",
+            "full_name": "Diagnostics User",
         },
     )
     headers = {"Authorization": f"Bearer {signup.json()['access_token']}"}
