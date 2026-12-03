@@ -1,0 +1,19 @@
+{
+  "dataset_version": "1.0",
+  "notes": "Example manifest for consented Telugu-English and multilingual evaluation recordings.",
+  "samples": [
+    {
+      "id": "te_en_sample_01",
+      "audio_file": "te_en_sample_01.wav",
+      "environment": "quiet_room",
+      "languages": ["en", "te"],
+      "code_switched": true,
+      "consent_verified": true,
+      "reference_transcript": "The demo is on Friday. వీడియో నేను గురువారం సాయంత్రానికి పంపిస్తాను.",
+      "speaker_turns": [
+        [0.0, 2.2, "Speaker 1"],
+        [2.3, 6.1, "Speaker 1"]
+      ]
+    }
+  ]
+}

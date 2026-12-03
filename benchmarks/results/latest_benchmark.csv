@@ -1,0 +1,6 @@
+name,wer,cer,critical_info_accuracy,median_latency_ms,p95_latency_ms,rtf,hypothesis
+fixed_clean,0.4375,0.1609,0.75,469.56,1277.45,0.233,The demo is on Friday at 4pm. P.M. to Haas. Complete the back. and API before Thursday evening. .
+adaptive_clean,0.4375,0.2414,0.75,533.96,817.48,0.2914,The demo is on Friday at 4 p.m. Teha's. Complete the back end API with... and API before Thursday evening.
+noisy_raw_ns_off,0.6875,0.4138,0.5,1674.07,2703.5,0.5937,"The demo is on Friday at 4 p.m. at a 4 p.m. Teha, complete the back end api to 4 p.m."
+noisy_ns_on,0.5625,0.2414,0.75,554.9,1921.65,0.6065,"The demo is on Friday at 4 p.m. to hot, complete the back end api to f- and API before Thursday evening."
+vocab_enabled,0.375,0.2184,0.5,521.56,1925.07,0.8809,"The demo is on Friday at 4 p.m. to hot, complete the backend API to 4 p.m. evening."
