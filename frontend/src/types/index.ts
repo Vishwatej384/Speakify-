@@ -82,6 +82,8 @@ export interface SpeechSession {
   avg_latency_ms: number;
   asr_backend_used: string;
   asr_model_used: string;
+  workspace_notes?: string;
+  agenda_json?: Array<{ topic: string; done: boolean }>;
   segment_count?: number;
   created_at: string;
   updated_at?: string;

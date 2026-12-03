@@ -28,6 +28,8 @@ export const SettingsPage: React.FC = () => {
       setOfflineOnly(p.offline_only)
       setRecDefault(p.recording_enabled_by_default)
       setRetentionDays(p.retention_days)
+    }).catch(() => {
+      // keep safe defaults when offline
     })
   }, [])
 

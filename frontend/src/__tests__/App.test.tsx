@@ -4,6 +4,7 @@ import { AuthPage } from '@/components/AuthPage'
 import { CaptionItem } from '@/components/CaptionItem'
 import { ToastProvider } from '@/components/Toast'
 import { LiveCaptionsPage } from '@/pages/LiveCaptionsPage'
+import { SettingsPage } from '@/pages/SettingsPage'
 import { AuthProvider } from '@/stores/AuthContext'
 import type { TranscriptSegment } from '@/types'
 
@@ -87,5 +88,18 @@ describe('Speakify AuthPage & CaptionItem', () => {
     expect(screen.getByText(/Smart Session Configuration/i)).toBeTruthy()
     expect(screen.getByText(/College Lecture/i)).toBeTruthy()
     expect(screen.getByText(/Multilingual Conversation/i)).toBeTruthy()
+  })
+
+  it('renders accessibility reduced motion & large text controls in SettingsPage', () => {
+    render(
+      <ToastProvider>
+        <AuthProvider>
+          <SettingsPage />
+        </AuthProvider>
+      </ToastProvider>
+    )
+
+    expect(screen.getByLabelText(/Reduced Motion/i)).toBeTruthy()
+    expect(screen.getByLabelText(/Large Text/i)).toBeTruthy()
   })
 })

@@ -87,6 +87,8 @@ def _serialize_session(s: SpeechSession, segment_count: int | None = None) -> di
         "avg_latency_ms": round(s.avg_latency_ms, 1),
         "asr_backend_used": s.asr_backend_used,
         "asr_model_used": s.asr_model_used,
+        "workspace_notes": getattr(s, "workspace_notes", "") or "",
+        "agenda_json": getattr(s, "agenda_json", None) or [],
         "segment_count": segment_count,
         "created_at": s.created_at.isoformat() if s.created_at else None,
         "updated_at": s.updated_at.isoformat() if s.updated_at else None,

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
+  ArrowLeftRight,
   CheckSquare,
   Download,
   FileText,
@@ -10,6 +11,8 @@ import {
   Volume2,
 } from 'lucide-react'
 import { CaptionItem } from '@/components/CaptionItem'
+import { CompareSessionsModal } from '@/components/CompareSessionsModal'
+import { SessionIntelligenceTabs } from '@/components/SessionIntelligenceTabs'
 import { useToast } from '@/components/Toast'
 import { apiRequest, getStoredToken } from '@/services/api'
 import type { MeetingSummary, SpeakerProfile, SpeechSession, TranscriptSegment } from '@/types'
@@ -36,6 +39,7 @@ export const HistoryPage: React.FC<HistoryProps> = ({ initialSessionId }) => {
   const [busyAI, setBusyAI] = useState(false)
   const [spkKey, setSpkKey] = useState('Speaker 1')
   const [spkName, setSpkName] = useState('')
+  const [compareOpen, setCompareOpen] = useState(false)
 
   const audioRef = useRef<HTMLAudioElement | null>(null)
 
@@ -150,20 +154,30 @@ export const HistoryPage: React.FC<HistoryProps> = ({ initialSessionId }) => {
     URL.revokeObjectURL(url)
   }
 
-  const handleEditSegment = async (segId: string, newText: string, speakerLabel?: string) => {
+  const handleEditSegment = async (
+    segId: string,
+    newText: string,
+    speakerLabel?: string,
+    meta?: { language?: string; optInDataset?: boolean }
+  ) => {
     if (!detail) return
     const res = await apiRequest<{ segment: TranscriptSegment }>(
       `/api/sessions/${detail.session.id}/segments/${segId}`,
       {
         method: 'PATCH',
-        body: JSON.stringify({ text: newText, speaker_label: speakerLabel }),
+        body: JSON.stringify({
+          text: newText,
+          speaker_label: speakerLabel,
+          language: meta?.language,
+          opt_in_dataset: Boolean(meta?.optInDataset),
+        }),
       }
     )
     setDetail({
       ...detail,
       segments: detail.segments.map((s) => (s.id === segId ? res.segment : s)),
     })
-    notify('Transcript segment updated', 'success')
+    notify('Transcript segment & revision saved', 'success')
   }
 
   const handleRenameSpeaker = async (e: React.FormEvent) => {
@@ -193,11 +207,22 @@ export const HistoryPage: React.FC<HistoryProps> = ({ initialSessionId }) => {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Session History & Exports</h1>
-        <p className="text-sm text-[var(--text-secondary)] mt-1">
-          Review timestamped transcripts, generate summaries & action items, edit uncertain terms, or export to 6 formats.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Session History & Exports</h1>
+          <p className="text-sm text-[var(--text-secondary)] mt-1">
+            Review timestamped transcripts, study packs, decisions, revisions, or compare sessions.
+          </p>
+        </div>
+        {sessions.length >= 2 && (
+          <button
+            type="button"
+            onClick={() => setCompareOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-violet-500/50 px-3.5 py-2 text-xs font-semibold"
+          >
+            <ArrowLeftRight className="h-4 w-4 text-violet-400" /> Compare Sessions
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -426,6 +451,14 @@ export const HistoryPage: React.FC<HistoryProps> = ({ initialSessionId }) => {
                 </div>
               )}
 
+              {/* Phase C Intelligence Tabs: Timeline, Bookmarks, Decisions, Workspace, Study Mode, Revisions */}
+              <SessionIntelligenceTabs
+                session={detail.session}
+                segments={detail.segments}
+                onJumpAudio={detail.session.has_recording ? jumpAudio : undefined}
+                onRefreshSession={() => void fetchDetail(detail.session.id)}
+              />
+
               {/* Transcript Segments */}
               <div className="space-y-3">
                 {detail.segments.map((seg) => (
@@ -442,6 +475,12 @@ export const HistoryPage: React.FC<HistoryProps> = ({ initialSessionId }) => {
           )}
         </section>
       </div>
+
+      <CompareSessionsModal
+        open={compareOpen}
+        sessions={sessions}
+        onClose={() => setCompareOpen(false)}
+      />
     </div>
   )
 }

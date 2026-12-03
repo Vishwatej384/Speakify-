@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Activity,
   ArrowDownCircle,
+  Check,
   Columns2,
   Contrast,
   Languages,
+  ListChecks,
   Maximize2,
   Mic,
   Minimize2,
@@ -14,11 +16,13 @@ import {
   Rows2,
   ShieldAlert,
   Sliders,
+  Sparkles,
   Square,
   Users,
   Volume2,
   Wifi,
   WifiOff,
+  X,
 } from 'lucide-react'
 import { CaptionItem } from '@/components/CaptionItem'
 import { MicDiagnosticsModal } from '@/components/MicDiagnosticsModal'
@@ -72,6 +76,19 @@ export const LiveCaptionsPage: React.FC = () => {
   const [createRoom, setCreateRoom] = useState(false)
   const [setupModalOpen, setSetupModalOpen] = useState(false)
   const [diagnosticsModalOpen, setDiagnosticsModalOpen] = useState(false)
+  const [liveFacts, setLiveFacts] = useState<
+    Array<{ id: string; category: string; text: string; speaker_label: string; source_timestamp: number; status: string }>
+  >([])
+  const [liveDecisions, setLiveDecisions] = useState<
+    Array<{ id: string; title: string; description: string; speaker_label: string; source_timestamp: number; status: string }>
+  >([])
+  const [catchUp, setCatchUp] = useState<{
+    window_label: string
+    summary: string
+    key_points: string[]
+    open_questions: string[]
+  } | null>(null)
+  const [catchUpBusy, setCatchUpBusy] = useState(false)
 
   // Live state
   const [session, setSession] = useState<SpeechSession | null>(null)
@@ -218,6 +235,9 @@ export const LiveCaptionsPage: React.FC = () => {
       setSegments([])
       setPartialCaption('')
       setDurationSec(0)
+      setLiveFacts([])
+      setLiveDecisions([])
+      setCatchUp(null)
 
       const wsTicket = await issueWsTicket('transcribe', created.session.id)
       const wsUrl = `${getWsBaseUrl()}/ws/transcribe/${created.session.id}?ticket=${encodeURIComponent(wsTicket)}`
@@ -299,6 +319,10 @@ export const LiveCaptionsPage: React.FC = () => {
                   : seg
               )
             )
+          } else if (msg.type === 'live_fact' && msg.fact) {
+            setLiveFacts((prev) => [msg.fact, ...prev].slice(0, 30))
+          } else if (msg.type === 'live_decision' && msg.decision) {
+            setLiveDecisions((prev) => [msg.decision, ...prev].slice(0, 20))
           } else if (msg.type === 'telemetry') {
             setAudioMetrics(msg.audio)
             setTelemetry(msg.engine)
@@ -347,17 +371,73 @@ export const LiveCaptionsPage: React.FC = () => {
     notify('Session stopped and saved locally', 'info')
   }
 
-  const handleEditSegment = async (segmentId: string, newText: string, speakerLabel?: string) => {
+  const handleEditSegment = async (
+    segmentId: string,
+    newText: string,
+    speakerLabel?: string,
+    meta?: { language?: string; optInDataset?: boolean }
+  ) => {
     if (!session) return
     const res = await apiRequest<{ segment: TranscriptSegment }>(
       `/api/sessions/${session.id}/segments/${segmentId}`,
       {
         method: 'PATCH',
-        body: JSON.stringify({ text: newText, speaker_label: speakerLabel }),
+        body: JSON.stringify({
+          text: newText,
+          speaker_label: speakerLabel,
+          language: meta?.language,
+          opt_in_dataset: Boolean(meta?.optInDataset),
+        }),
       }
     )
     setSegments((prev) => prev.map((s) => (s.id === segmentId ? res.segment : s)))
-    notify('Caption confirmed & saved', 'success')
+    notify('Caption confirmed & revision logged', 'success')
+  }
+
+  const handleBookmarkSegment = async (seg: TranscriptSegment) => {
+    if (!session) return
+    await apiRequest(`/api/sessions/${session.id}/bookmarks`, {
+      method: 'POST',
+      body: JSON.stringify({
+        segment_id: seg.id,
+        timestamp: seg.start_time,
+        title: seg.text.slice(0, 64),
+        note: `Bookmarked live during session (${seg.speaker_label})`,
+      }),
+    })
+    notify('Bookmarked timestamp', 'success')
+  }
+
+  const handleCatchUp = async (windowMinutes: number) => {
+    if (!session) return
+    setCatchUpBusy(true)
+    try {
+      const res = await apiRequest<{
+        catch_up: { window_label: string; summary: string; key_points: string[]; open_questions: string[] }
+      }>(`/api/sessions/${session.id}/catch-up`, {
+        method: 'POST',
+        body: JSON.stringify({ window_minutes: windowMinutes }),
+      })
+      setCatchUp(res.catch_up)
+    } finally {
+      setCatchUpBusy(false)
+    }
+  }
+
+  const handleFactStatus = async (factId: string, status: 'confirmed' | 'rejected') => {
+    await apiRequest(`/api/facts/${factId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    })
+    setLiveFacts((prev) => prev.map((f) => (f.id === factId ? { ...f, status } : f)))
+  }
+
+  const handleDecisionStatus = async (decId: string, status: 'confirmed' | 'rejected') => {
+    await apiRequest(`/api/decisions/${decId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    })
+    setLiveDecisions((prev) => prev.map((d) => (d.id === decId ? { ...d, status } : d)))
   }
 
   const handleRenameSpeaker = async (e: React.FormEvent) => {
@@ -854,6 +934,7 @@ export const LiveCaptionsPage: React.FC = () => {
                   fontSizePx={fontSizePx}
                   speakerColorMap={speakerColors}
                   onEdit={handleEditSegment}
+                  onBookmark={session ? handleBookmarkSegment : undefined}
                 />
               ))}
               {partialCaption && (
@@ -919,6 +1000,138 @@ export const LiveCaptionsPage: React.FC = () => {
             Rename
           </button>
         </form>
+      )}
+
+      {/* Live Intelligence Panel: Catch Me Up + Important Info + Decision Log */}
+      {session && !fullscreen && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold flex items-center gap-1.5 text-violet-300">
+                <Sparkles className="h-3.5 w-3.5" /> Catch Me Up
+              </span>
+              <div className="flex items-center gap-1">
+                {[1, 5, 10].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    disabled={catchUpBusy}
+                    onClick={() => void handleCatchUp(m)}
+                    className="rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2 py-0.5 hover:border-violet-400"
+                  >
+                    {m}m
+                  </button>
+                ))}
+              </div>
+            </div>
+            {catchUp ? (
+              <div className="space-y-1.5">
+                <div className="font-semibold text-cyan-300">{catchUp.window_label}</div>
+                <p className="text-[var(--text-secondary)]">{catchUp.summary}</p>
+                {catchUp.key_points.slice(-3).map((pt, i) => (
+                  <div key={i} className="rounded bg-[var(--bg-app)] px-2 py-1 text-[11px]">
+                    {pt}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[var(--text-secondary)]">
+                Click 1m, 5m, or 10m for a non-blocking recap of recent turns.
+              </p>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 space-y-2">
+            <div className="font-semibold flex items-center gap-1.5 text-amber-300">
+              <ListChecks className="h-3.5 w-3.5" /> Live Important Info ({liveFacts.length})
+            </div>
+            {liveFacts.length === 0 ? (
+              <p className="text-[var(--text-secondary)]">
+                Deadlines, amounts, commitments &amp; open questions appear here as speech finalizes.
+              </p>
+            ) : (
+              <div className="max-h-36 overflow-y-auto space-y-1.5">
+                {liveFacts.map((f) => (
+                  <div
+                    key={f.id}
+                    className="flex items-start justify-between gap-2 rounded bg-[var(--bg-app)] p-2"
+                  >
+                    <div>
+                      <span className="uppercase font-mono text-[10px] text-amber-300 mr-1.5">
+                        [{f.category}]
+                      </span>
+                      <span className={f.status === 'rejected' ? 'line-through opacity-50' : ''}>
+                        {f.text}
+                      </span>
+                    </div>
+                    <div className="flex gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void handleFactStatus(f.id, 'confirmed')}
+                        aria-label="Confirm fact"
+                        className="p-1 text-emerald-300"
+                      >
+                        <Check className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleFactStatus(f.id, 'rejected')}
+                        aria-label="Reject fact"
+                        className="p-1 text-rose-300"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 space-y-2">
+            <div className="font-semibold flex items-center gap-1.5 text-emerald-300">
+              <ListChecks className="h-3.5 w-3.5" /> Decision Log ({liveDecisions.length})
+            </div>
+            {liveDecisions.length === 0 ? (
+              <p className="text-[var(--text-secondary)]">
+                Spoken decisions (&ldquo;we decided&rdquo;, &ldquo;approved&rdquo;) are logged separately from action items.
+              </p>
+            ) : (
+              <div className="max-h-36 overflow-y-auto space-y-1.5">
+                {liveDecisions.map((d) => (
+                  <div
+                    key={d.id}
+                    className="flex items-start justify-between gap-2 rounded bg-[var(--bg-app)] p-2"
+                  >
+                    <div>
+                      <span className={d.status === 'rejected' ? 'line-through opacity-50 font-medium' : 'font-medium'}>
+                        {d.title}
+                      </span>
+                    </div>
+                    <div className="flex gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void handleDecisionStatus(d.id, 'confirmed')}
+                        aria-label="Confirm decision"
+                        className="p-1 text-emerald-300"
+                      >
+                        <Check className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDecisionStatus(d.id, 'rejected')}
+                        aria-label="Reject decision"
+                        className="p-1 text-rose-300"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       <SessionSetupModal
