@@ -80,6 +80,9 @@ class SessionUpdateRequest(BaseModel):
 class SegmentUpdateRequest(BaseModel):
     text: str = Field(min_length=1, max_length=5000)
     speaker_label: str | None = Field(default=None, max_length=64)
+    language: str | None = Field(default=None, max_length=16)
+    reason: str = Field(default="manual_edit", max_length=120)
+    opt_in_dataset: bool = False
 
 
 class SpeakerRenameRequest(BaseModel):

@@ -147,6 +147,15 @@ class OnlineSpeakerDiarizer:
                 color_hex=self.color_for("Speaker unclear"),
             )
 
+        if audio.size < int(0.65 * SAMPLE_RATE) or float(np.sqrt(np.mean(audio**2))) < 0.01:
+            # Avoid creating spurious speaker profiles on short <0.65s interjections or quiet noise bursts
+            return DiarizationAttribution(
+                speaker_label=self._last_speaker,
+                speaker_uncertain=True,
+                similarity=0.0,
+                color_hex=self.color_for(self._last_speaker),
+            )
+
         emb = extract_speaker_embedding(audio)
         if emb is None:
             return DiarizationAttribution(
@@ -216,3 +225,60 @@ class OnlineSpeakerDiarizer:
             similarity=round(best_sim, 3),
             color_hex=self.color_for("Speaker unclear"),
         )
+
+    def calibrate_speaker(self, speaker_label: str, audio: np.ndarray) -> bool:
+        """Register or refine a consented speaker centroid from a clean voice calibration sample."""
+        emb = extract_speaker_embedding(audio)
+        if emb is None:
+            return False
+        if speaker_label in self._centroids:
+            merged = 0.5 * self._centroids[speaker_label] + 0.5 * emb
+            norm = float(np.linalg.norm(merged) + 1e-8)
+            self._centroids[speaker_label] = merged / norm
+            self._counts[speaker_label] = self._counts.get(speaker_label, 1) + 1
+        else:
+            self._centroids[speaker_label] = emb
+            self._counts[speaker_label] = 1
+        self._last_speaker = speaker_label
+        return True
+
+
+def compute_speaker_stats(segments: list[dict]) -> list[dict]:
+    """Compute per-speaker speaking time, turn counts, share %, overlaps, and language mix."""
+    stats: dict[str, dict] = {}
+    total_dur = 0.0
+    for seg in segments:
+        label = str(seg.get("speaker_label") or "Speaker 1")
+        dur = max(0.0, float(seg.get("end_time", 0.0)) - float(seg.get("start_time", 0.0)))
+        if dur == 0.0:
+            dur = 1.0
+        total_dur += dur
+        entry = stats.setdefault(
+            label,
+            {
+                "speaker_label": label,
+                "turns": 0,
+                "speaking_sec": 0.0,
+                "overlap_turns": 0,
+                "languages": {},
+            },
+        )
+        entry["turns"] += 1
+        entry["speaking_sec"] += dur
+        if seg.get("overlapping_speech"):
+            entry["overlap_turns"] += 1
+        lang = str(seg.get("language") or "en")
+        entry["languages"][lang] = entry["languages"].get(lang, 0) + 1
+
+    out: list[dict] = []
+    for entry in stats.values():
+        sec = round(entry["speaking_sec"], 2)
+        out.append(
+            {
+                **entry,
+                "speaking_sec": sec,
+                "share_percent": round(100.0 * sec / max(total_dur, 0.01), 1),
+            }
+        )
+    out.sort(key=lambda item: item["speaking_sec"], reverse=True)
+    return out

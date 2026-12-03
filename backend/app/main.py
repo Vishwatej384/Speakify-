@@ -16,6 +16,7 @@ from app.api import (
     analytics_routes,
     audio_routes,
     auth_routes,
+    features_routes,
     intelligence_routes,
     sessions_routes,
     ws_routes,
@@ -94,6 +95,7 @@ app.add_middleware(
 
 app.include_router(auth_routes.router)
 app.include_router(audio_routes.router)
+app.include_router(features_routes.router)
 app.include_router(sessions_routes.router)
 app.include_router(intelligence_routes.router)
 app.include_router(analytics_routes.router)

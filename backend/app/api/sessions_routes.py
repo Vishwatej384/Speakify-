@@ -39,6 +39,7 @@ from app.database.models import (
     MeetingSummary,
     SpeakerProfile,
     SpeechSession,
+    TranscriptRevision,
     TranscriptSegment,
     User,
     VocabularyTerm,
@@ -357,13 +358,36 @@ async def edit_segment(
     if not seg:
         raise HTTPException(status_code=404, detail="Segment not found")
 
+    prev_text = seg.text
+    prev_speaker = seg.speaker_label
+    prev_lang = seg.language
+
     seg.text = payload.text.strip()
     if payload.speaker_label is not None:
         seg.speaker_label = payload.speaker_label.strip()
         seg.speaker_uncertain = False
+    if payload.language is not None and payload.language.strip():
+        seg.language = payload.language.strip()
+        seg.language_uncertain = False
     seg.is_edited = True
     seg.confidence = max(seg.confidence, 0.99)
     seg.entities_json = extract_critical_entities(seg.text, None, 0.99)
+
+    db.add(
+        TranscriptRevision(
+            segment_id=seg.id,
+            session_id=session_id,
+            user_id=current_user.id,
+            previous_text=prev_text,
+            new_text=seg.text,
+            previous_speaker=prev_speaker,
+            new_speaker=seg.speaker_label,
+            previous_language=prev_lang,
+            new_language=seg.language,
+            reason=payload.reason,
+            opt_in_dataset=payload.opt_in_dataset,
+        )
+    )
     await db.flush()
     return {"segment": _serialize_segment(seg)}
 

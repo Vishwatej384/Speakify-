@@ -16,8 +16,15 @@ from app.audio.buffer import AudioChunk, BoundedAudioQueue, ConsentedWavWriter
 from app.audio.preprocessing import SAMPLE_RATE, AudioPreprocessor
 from app.config import get_settings
 from app.database.engine import get_session_factory
-from app.database.models import SpeechSession, TranscriptSegment, VocabularyTerm
+from app.database.models import (
+    DecisionRecord,
+    ImportantFact,
+    SpeechSession,
+    TranscriptSegment,
+    VocabularyTerm,
+)
 from app.diarization.diarizer import OnlineSpeakerDiarizer
+from app.intelligence.study_and_catchup import extract_live_facts_and_decisions
 from app.services.auth import decode_access_token
 from app.services.rooms import get_room_manager
 from app.services.security import ws_ticket_store
@@ -99,6 +106,7 @@ async def live_transcribe_ws(websocket: WebSocket, session_id: str) -> None:
             "constraint_mode": getattr(session, "language_constraint_mode", "single"),
             "expected_languages": getattr(session, "expected_languages_json", None) or [session.primary_language if hasattr(session, "primary_language") else "en"],
             "primary_language": getattr(session, "primary_language", "en"),
+            "expected_speaker_count": getattr(session, "expected_speaker_count", None),
             "translation_target": session.translation_target,
             "noise_suppression": session.noise_suppression,
             "diarization_enabled": session.diarization_enabled,
@@ -124,7 +132,7 @@ async def live_transcribe_ws(websocket: WebSocket, session_id: str) -> None:
         noise_suppression=session_cfg["noise_suppression"],
         vocabulary_prompt=vocab_prompt,
     )
-    diarizer = OnlineSpeakerDiarizer()
+    diarizer = OnlineSpeakerDiarizer(max_speakers=session_cfg.get("expected_speaker_count") or 8)
     translator = get_translator()
     room_mgr = get_room_manager()
 
@@ -281,6 +289,57 @@ async def live_transcribe_ws(websocket: WebSocket, session_id: str) -> None:
             )
             bg_tasks.add(t)
             t.add_done_callback(bg_tasks.discard)
+
+        # Non-blocking live important-fact & decision extraction
+        live_facts, live_decisions = extract_live_facts_and_decisions(
+            cap.text, start_time=round(cap.start_time, 2), speaker_label=attrib.speaker_label
+        )
+        if live_facts or live_decisions:
+            async def _persist_live_intel() -> None:
+                async with factory() as db_int:
+                    fact_payloads: list[dict] = []
+                    dec_payloads: list[dict] = []
+                    for lf in live_facts:
+                        fid = str(uuid.uuid4())
+                        db_int.add(
+                            ImportantFact(
+                                id=fid,
+                                session_id=session_id,
+                                user_id=user_id,
+                                category=lf["category"],
+                                text=lf["text"],
+                                speaker_label=lf["speaker_label"],
+                                source_timestamp=lf["source_timestamp"],
+                                source_quote=lf["source_quote"],
+                                status="pending",
+                            )
+                        )
+                        fact_payloads.append({"id": fid, **lf, "status": "pending"})
+                    for ld in live_decisions:
+                        did = str(uuid.uuid4())
+                        db_int.add(
+                            DecisionRecord(
+                                id=did,
+                                session_id=session_id,
+                                user_id=user_id,
+                                title=ld["title"],
+                                description=ld["description"],
+                                speaker_label=ld["speaker_label"],
+                                source_timestamp=ld["source_timestamp"],
+                                source_quote=ld["source_quote"],
+                                status="pending",
+                            )
+                        )
+                        dec_payloads.append({"id": did, **ld, "status": "pending"})
+                    await db_int.commit()
+                for fp in fact_payloads:
+                    await send_safe({"type": "live_fact", "fact": fp})
+                for dp in dec_payloads:
+                    await send_safe({"type": "live_decision", "decision": dp})
+
+            t_int = asyncio.create_task(_persist_live_intel())
+            bg_tasks.add(t_int)
+            t_int.add_done_callback(bg_tasks.discard)
 
     async def inference_worker() -> None:
         try:
