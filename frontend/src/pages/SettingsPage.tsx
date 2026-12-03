@@ -9,8 +9,8 @@ export const SettingsPage: React.FC = () => {
   const { notify } = useToast()
 
   const [fullName, setFullName] = useState(user?.full_name || '')
-  const [prefLang, setPrefLang] = useState(user?.preferred_language || 'auto')
-  const [defaultMode, setDefaultMode] = useState(user?.default_mode || 'adaptive')
+  const [prefLang, setPrefLang] = useState(user?.preferred_language || 'en')
+  const [defaultMode, setDefaultMode] = useState(user?.default_mode || 'balanced')
 
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -142,11 +142,11 @@ export const SettingsPage: React.FC = () => {
               onChange={(e) => setPrefLang(e.target.value)}
               className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] px-3 py-2"
             >
-              <option value="auto">Auto-Detect (Multilingual)</option>
-              <option value="en">English</option>
-              <option value="te">Telugu</option>
-              <option value="hi">Hindi</option>
-              <option value="ta">Tamil</option>
+              <option value="en">English (Default)</option>
+              <option value="te">Telugu (తెలుగు)</option>
+              <option value="hi">Hindi (हिन्दी)</option>
+              <option value="ta">Tamil (தமிழ்)</option>
+              <option value="auto">Multilingual / Auto</option>
             </select>
           </div>
           <div>
@@ -156,10 +156,10 @@ export const SettingsPage: React.FC = () => {
               onChange={(e) => setDefaultMode(e.target.value as typeof defaultMode)}
               className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] px-3 py-2"
             >
-              <option value="adaptive">Adaptive Engine</option>
-              <option value="fast">Fast Mode</option>
-              <option value="accuracy">Accuracy Mode</option>
-              <option value="fixed">Fixed Baseline</option>
+              <option value="balanced">Balanced (Hybrid Adaptive)</option>
+              <option value="fast">Fast (Low Latency)</option>
+              <option value="precision">Precision (High Accuracy)</option>
+              <option value="fixed">Fixed 2.0s Baseline</option>
             </select>
           </div>
         </div>

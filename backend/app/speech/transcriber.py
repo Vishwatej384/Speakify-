@@ -22,7 +22,6 @@ import numpy as np
 from app.config import HardwareProfile, detect_hardware, get_settings
 from app.speech.language_utils import (
     LanguageHysteresisTracker,
-    detect_unexpected_scripts,
     evaluate_language_certainty,
     extract_critical_entities,
     is_silence_hallucination,

@@ -122,7 +122,7 @@ def detect_unexpected_scripts(
         allowed = set(counts.keys())
     else:
         langs = expected_languages or ["en"]
-        allowed = {LANG_TO_SCRIPT_KEY[l] for l in langs if l in LANG_TO_SCRIPT_KEY}
+        allowed = {LANG_TO_SCRIPT_KEY[lang] for lang in langs if lang in LANG_TO_SCRIPT_KEY}
         # Allow brief Latin technical/acronym tokens inside single non-Latin sessions if <= 25%
         if len(langs) == 1 and langs[0] in {"te", "hi", "ta"} and counts.get("latin", 0) / total_alpha <= 0.25:
             allowed.add("latin")
@@ -257,16 +257,18 @@ class LanguageHysteresisTracker:
         # (e.g. 'hi'/'kn'/'ta'/'ml') when 'te' is the expected regional language and P('en') is low.
         indic_family = ("te", "hi", "ta", "kn", "ml", "mr", "gu", "pa", "bn")
         indic_mass = sum(float(lang_probs.get(c, 0.0)) for c in indic_family)
-        expected_indic = [l for l in self.expected_languages if l in indic_family]
+        expected_indic = [lang for lang in self.expected_languages if lang in indic_family]
         if expected_indic and float(lang_probs.get("en", 0.0)) < 0.12 and indic_mass >= 0.15:
-            target_indic = max(expected_indic, key=lambda l: expected_probs.get(l, 0.0))
+            target_indic = max(expected_indic, key=lambda lang: expected_probs.get(lang, 0.0))
             expected_probs[target_indic] = round(max(expected_probs[target_indic], indic_mass), 4)
 
         best_expected = max(expected_probs, key=lambda k: expected_probs[k])
         best_prob = expected_probs[best_expected]
         active_prob = expected_probs.get(self.active_language, 0.0)
 
-        unexpected_items = [(p, l) for l, p in lang_probs.items() if l not in self.expected_languages]
+        unexpected_items = [
+            (prob, lang) for lang, prob in lang_probs.items() if lang not in self.expected_languages
+        ]
         best_unexp_prob, best_unexp_lang = max(unexpected_items) if unexpected_items else (0.0, "")
 
         # Require either noticeable probability margin or high absolute confidence to switch
@@ -344,14 +346,23 @@ def evaluate_language_certainty(
     code_switched = bool(script_info["code_switched"])
     dominant = script_info["dominant_script"]
 
+    effective_constraint = constraint_mode
+    if expected_languages is None and requested_lang == "auto" and constraint_mode == "single":
+        effective_constraint = "unrestricted"
+    effective_expected = (
+        expected_languages
+        if expected_languages is not None
+        else ([requested_lang] if requested_lang != "auto" else ["en", "te"])
+    )
+
     unexpected_info = detect_unexpected_scripts(
         text,
-        expected_languages=expected_languages or ([requested_lang] if requested_lang != "auto" else ["en"]),
-        constraint_mode=constraint_mode,
+        expected_languages=effective_expected,
+        constraint_mode=effective_constraint,
     )
 
     resolved = detected_lang or "en"
-    if constraint_mode == "single" and requested_lang != "auto":
+    if effective_constraint == "single" and requested_lang != "auto":
         resolved = requested_lang
     elif requested_lang != "auto" and not code_switched and not unexpected_info["unexpected"]:
         resolved = requested_lang
@@ -361,7 +372,7 @@ def evaluate_language_certainty(
         uncertain = True
 
     if dominant in {"te", "hi", "ta"} and resolved == "en" and not code_switched:
-        if constraint_mode == "unrestricted" or dominant in (expected_languages or []):
+        if effective_constraint == "unrestricted" or dominant in effective_expected:
             resolved = dominant
         uncertain = True
 

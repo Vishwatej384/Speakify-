@@ -6,7 +6,7 @@ export interface User {
   role: string;
   preferred_language: string;
   preferred_theme: 'dark' | 'light' | 'high-contrast';
-  default_mode: 'fast' | 'accuracy' | 'adaptive' | 'fixed';
+  default_mode: 'fast' | 'balanced' | 'precision' | 'adaptive' | 'accuracy' | 'fixed';
   created_at: string;
 }
 
@@ -42,6 +42,8 @@ export interface TranscriptSegment {
   language_confidence: number;
   language_uncertain: boolean;
   code_switched: boolean;
+  unexpected_script?: boolean;
+  unexpected_scripts_found?: string[];
   speaker_label: string;
   speaker_uncertain: boolean;
   speaker_color?: string;
@@ -59,10 +61,16 @@ export interface TranscriptSegment {
 export interface SpeechSession {
   id: string;
   title: string;
+  session_purpose?: string;
+  template_id?: string | null;
   source_type: 'live_mic' | 'file_upload' | 'demo';
   status: 'idle' | 'live' | 'paused' | 'completed' | 'failed';
-  inference_mode: 'fast' | 'accuracy' | 'adaptive' | 'fixed';
+  inference_mode: 'fast' | 'balanced' | 'precision' | 'adaptive' | 'accuracy' | 'fixed';
   language_mode: string;
+  language_constraint_mode?: 'single' | 'constrained_multi' | 'unrestricted';
+  expected_languages?: string[];
+  primary_language?: string;
+  expected_speaker_count?: number | null;
   translation_target: string | null;
   noise_suppression: boolean;
   diarization_enabled: boolean;
@@ -145,6 +153,8 @@ export interface EngineTelemetry {
   reprocess_count: number;
   partial_count: number;
   final_count: number;
+  hallucinations_filtered?: number;
+  active_language?: string;
   strategy_reason: string;
 }
 

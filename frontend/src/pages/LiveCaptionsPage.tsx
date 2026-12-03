@@ -4,6 +4,7 @@ import {
   ArrowDownCircle,
   Columns2,
   Contrast,
+  Languages,
   Maximize2,
   Mic,
   Minimize2,
@@ -12,6 +13,7 @@ import {
   Radio,
   Rows2,
   ShieldAlert,
+  Sliders,
   Square,
   Users,
   Volume2,
@@ -19,11 +21,19 @@ import {
   WifiOff,
 } from 'lucide-react'
 import { CaptionItem } from '@/components/CaptionItem'
+import { MicDiagnosticsModal } from '@/components/MicDiagnosticsModal'
+import { SessionSetupModal, type SessionConfigState } from '@/components/SessionSetupModal'
 import { useToast } from '@/components/Toast'
 import { useAudioStream } from '@/hooks/useAudioStream'
 import { apiRequest, getStoredToken, getWsBaseUrl } from '@/services/api'
 import { useAuth } from '@/stores/AuthContext'
 import type { AudioMetrics, EngineTelemetry, SpeechSession, TranscriptSegment } from '@/types'
+
+function normalizeMode(raw?: string): 'fast' | 'balanced' | 'precision' | 'fixed' {
+  if (raw === 'fast' || raw === 'fixed' || raw === 'precision' || raw === 'balanced') return raw
+  if (raw === 'accuracy') return 'precision'
+  return 'balanced'
+}
 
 function fmtDuration(sec: number): string {
   const m = Math.floor(sec / 60)
@@ -35,12 +45,24 @@ export const LiveCaptionsPage: React.FC = () => {
   const { user, theme, setTheme } = useAuth()
   const { notify } = useToast()
 
+  const initialLang = user?.preferred_language && user.preferred_language !== 'auto' ? user.preferred_language : 'en'
+
   // Session configuration
   const [title, setTitle] = useState('Live Lecture / Meeting')
-  const [mode, setMode] = useState<'adaptive' | 'fast' | 'accuracy' | 'fixed'>(
-    user?.default_mode || 'adaptive'
+  const [sessionPurpose, setSessionPurpose] = useState('general')
+  const [templateId, setTemplateId] = useState<string | null>(null)
+  const [mode, setMode] = useState<'fast' | 'balanced' | 'precision' | 'fixed'>(
+    normalizeMode(user?.default_mode)
   )
-  const [language, setLanguage] = useState(user?.preferred_language || 'auto')
+  const [language, setLanguage] = useState(user?.preferred_language || 'en')
+  const [constraintMode, setConstraintMode] = useState<'single' | 'constrained_multi' | 'unrestricted'>(
+    user?.preferred_language === 'auto' ? 'constrained_multi' : 'single'
+  )
+  const [expectedLanguages, setExpectedLanguages] = useState<string[]>(
+    user?.preferred_language === 'auto' ? ['en', 'te'] : [initialLang]
+  )
+  const [primaryLanguage, setPrimaryLanguage] = useState(initialLang)
+  const [expectedSpeakerCount, setExpectedSpeakerCount] = useState<number | ''>('')
   const [translationTarget, setTranslationTarget] = useState<string>('')
   const [translationLayout, setTranslationLayout] = useState<'stacked' | 'side-by-side'>('stacked')
   const [noiseSuppression, setNoiseSuppression] = useState(true)
@@ -48,6 +70,8 @@ export const LiveCaptionsPage: React.FC = () => {
   const [micConsent, setMicConsent] = useState(false)
   const [recordingConsent, setRecordingConsent] = useState(false)
   const [createRoom, setCreateRoom] = useState(false)
+  const [setupModalOpen, setSetupModalOpen] = useState(false)
+  const [diagnosticsModalOpen, setDiagnosticsModalOpen] = useState(false)
 
   // Live state
   const [session, setSession] = useState<SpeechSession | null>(null)
@@ -120,6 +144,41 @@ export const LiveCaptionsPage: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey)
   }, [fullscreen])
 
+  const sessionConfigState: SessionConfigState = {
+    title,
+    sessionPurpose,
+    templateId,
+    constraintMode,
+    expectedLanguages,
+    primaryLanguage,
+    translationTarget,
+    expectedSpeakerCount,
+    mode,
+    noiseSuppression,
+    diarizationEnabled,
+    recordingConsent,
+    micConsent,
+    createRoom,
+  }
+
+  const applySessionConfig = (next: SessionConfigState) => {
+    setTitle(next.title)
+    setSessionPurpose(next.sessionPurpose)
+    setTemplateId(next.templateId)
+    setConstraintMode(next.constraintMode)
+    setExpectedLanguages(next.expectedLanguages)
+    setPrimaryLanguage(next.primaryLanguage)
+    setLanguage(next.constraintMode === 'single' ? next.primaryLanguage : 'auto')
+    setTranslationTarget(next.translationTarget)
+    setExpectedSpeakerCount(next.expectedSpeakerCount)
+    setMode(next.mode)
+    setNoiseSuppression(next.noiseSuppression)
+    setDiarizationEnabled(next.diarizationEnabled)
+    setRecordingConsent(next.recordingConsent)
+    setMicConsent(next.micConsent)
+    setCreateRoom(next.createRoom)
+  }
+
   const sendConfigUpdate = (patch: Record<string, unknown>) => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: 'config', ...patch }))
@@ -133,12 +192,20 @@ export const LiveCaptionsPage: React.FC = () => {
     }
     try {
       setWsStatus('connecting')
+      const resolvedLanguageMode = constraintMode === 'single' ? primaryLanguage : 'auto'
       const created = await apiRequest<{ session: SpeechSession }>('/api/sessions', {
         method: 'POST',
         body: JSON.stringify({
           title,
+          session_purpose: sessionPurpose,
+          template_id: templateId,
           inference_mode: mode,
-          language_mode: language,
+          language_mode: resolvedLanguageMode,
+          language_constraint_mode: constraintMode,
+          expected_languages: expectedLanguages,
+          primary_language: primaryLanguage,
+          expected_speaker_count:
+            expectedSpeakerCount === '' ? null : Number(expectedSpeakerCount),
           translation_target: translationTarget || null,
           noise_suppression: noiseSuppression,
           diarization_enabled: diarizationEnabled,
@@ -197,10 +264,12 @@ export const LiveCaptionsPage: React.FC = () => {
                   translation_language: null,
                   translation_uncertain: false,
                   translation_note: null,
-                  language: msg.language,
+                  language: msg.language ?? primaryLanguage,
                   language_confidence: msg.language_confidence ?? 0.8,
                   language_uncertain: Boolean(msg.language_uncertain),
                   code_switched: Boolean(msg.code_switched),
+                  unexpected_script: Boolean(msg.unexpected_script),
+                  unexpected_scripts_found: msg.unexpected_scripts || [],
                   speaker_label: msg.speaker_label || 'Speaker 1',
                   speaker_uncertain: Boolean(msg.speaker_uncertain),
                   speaker_color: msg.speaker_color,
@@ -356,13 +425,29 @@ export const LiveCaptionsPage: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2">
           {!isCapturing ? (
-            <button
-              type="button"
-              onClick={() => void handleStart()}
-              className="inline-flex items-center gap-2 rounded-xl bg-violet-600 hover:bg-violet-500 px-4 py-2 text-sm font-semibold text-white transition shadow-lg shadow-violet-600/20"
-            >
-              <Mic className="h-4 w-4" /> Start Captioning
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setSetupModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-violet-500/40 bg-violet-500/10 hover:bg-violet-500/20 px-3 py-2 text-xs font-semibold text-violet-300"
+              >
+                <Sliders className="h-3.5 w-3.5" /> Smart Setup
+              </button>
+              <button
+                type="button"
+                onClick={() => setDiagnosticsModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-violet-500/40 px-3 py-2 text-xs font-semibold"
+              >
+                <Activity className="h-3.5 w-3.5 text-emerald-400" /> Mic Test
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleStart()}
+                className="inline-flex items-center gap-2 rounded-xl bg-violet-600 hover:bg-violet-500 px-4 py-2 text-sm font-semibold text-white transition shadow-lg shadow-violet-600/20"
+              >
+                <Mic className="h-4 w-4" /> Start Captioning
+              </button>
+            </>
           ) : (
             <>
               <button
@@ -429,6 +514,50 @@ export const LiveCaptionsPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Active Session Configuration Bar */}
+      {!fullscreen && (
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-violet-300">
+              <Languages className="h-3 w-3" />
+              {constraintMode === 'single'
+                ? `${primaryLanguage.toUpperCase()} Locked`
+                : constraintMode === 'constrained_multi'
+                  ? `Constrained: ${expectedLanguages.map((l) => l.toUpperCase()).join(' + ')} (Primary: ${primaryLanguage.toUpperCase()})`
+                  : 'Unrestricted Auto'}
+            </span>
+            <span className="rounded-full bg-[var(--bg-app)] border border-[var(--border-subtle)] px-2.5 py-0.5 text-[11px] font-medium capitalize">
+              Mode: {mode}
+            </span>
+            <span className="rounded-full bg-[var(--bg-app)] border border-[var(--border-subtle)] px-2.5 py-0.5 text-[11px]">
+              Translation: {translationTarget ? `→ ${translationTarget.toUpperCase()}` : 'Off'}
+            </span>
+            <span className="rounded-full bg-[var(--bg-app)] border border-[var(--border-subtle)] px-2.5 py-0.5 text-[11px]">
+              Noise Suppr: {noiseSuppression ? 'On' : 'Off'}
+            </span>
+            {telemetry?.active_language && (
+              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-mono text-emerald-300">
+                Active Lang: {telemetry.active_language.toUpperCase()}
+              </span>
+            )}
+            {(telemetry?.hallucinations_filtered ?? 0) > 0 && (
+              <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] text-amber-300">
+                Filtered Silence: {telemetry?.hallucinations_filtered}
+              </span>
+            )}
+          </div>
+          {!isCapturing && (
+            <button
+              type="button"
+              onClick={() => setSetupModalOpen(true)}
+              className="text-[11px] text-violet-300 hover:text-violet-200 font-semibold"
+            >
+              Configure Template &amp; Languages →
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Config & Consent Panel (hidden in fullscreen for distraction-free captions) */}
       {!fullscreen && (
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-4">
@@ -476,24 +605,62 @@ export const LiveCaptionsPage: React.FC = () => {
               </label>
               <select
                 id="lang-select"
-                value={language}
+                value={
+                  constraintMode === 'single'
+                    ? primaryLanguage
+                    : constraintMode === 'constrained_multi'
+                      ? 'constrained_multi'
+                      : 'auto'
+                }
                 onChange={(e) => {
-                  setLanguage(e.target.value)
-                  sendConfigUpdate({ language: e.target.value })
+                  const val = e.target.value
+                  if (val === 'constrained_multi') {
+                    const nextLangs = expectedLanguages.length >= 2 ? expectedLanguages : ['en', 'te']
+                    setConstraintMode('constrained_multi')
+                    setExpectedLanguages(nextLangs)
+                    setLanguage('auto')
+                    sendConfigUpdate({
+                      language: 'auto',
+                      constraint_mode: 'constrained_multi',
+                      expected_languages: nextLangs,
+                      primary_language: primaryLanguage,
+                    })
+                  } else if (val === 'auto') {
+                    setConstraintMode('unrestricted')
+                    setLanguage('auto')
+                    sendConfigUpdate({
+                      language: 'auto',
+                      constraint_mode: 'unrestricted',
+                      expected_languages: expectedLanguages,
+                      primary_language: primaryLanguage,
+                    })
+                  } else {
+                    setConstraintMode('single')
+                    setExpectedLanguages([val])
+                    setPrimaryLanguage(val)
+                    setLanguage(val)
+                    sendConfigUpdate({
+                      language: val,
+                      constraint_mode: 'single',
+                      expected_languages: [val],
+                      primary_language: val,
+                    })
+                  }
                 }}
                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] px-3 py-2 text-xs"
               >
-                <option value="auto">Auto (Telugu–English & Multilingual)</option>
-                <option value="en">English</option>
-                <option value="te">Telugu (తెలుగు)</option>
-                <option value="hi">Hindi (हिन्दी)</option>
-                <option value="ta">Tamil (தமிழ்)</option>
+                <option value="en">English Only (Locked · Default)</option>
+                <option value="te">Telugu Only (తెలుగు)</option>
+                <option value="constrained_multi">Telugu–English Code-Switched</option>
+                <option value="hi">Hindi Only (हिन्दी)</option>
+                <option value="ta">Tamil Only (தமிழ்)</option>
+                <option value="auto">Unrestricted Auto (99 Languages)</option>
               </select>
             </div>
 
             <div>
               <label htmlFor="mode-select" className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
-                Inference Strategy
+                Hybrid Inference Mode
               </label>
               <select
                 id="mode-select"
@@ -505,9 +672,9 @@ export const LiveCaptionsPage: React.FC = () => {
                 }}
                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] px-3 py-2 text-xs"
               >
-                <option value="adaptive">Adaptive Engine (Recommended)</option>
+                <option value="balanced">Balanced (Recommended)</option>
                 <option value="fast">Fast Mode (Low Latency)</option>
-                <option value="accuracy">Accuracy Mode (Deep Context)</option>
+                <option value="precision">Precision Mode (Deep Context)</option>
                 <option value="fixed">Fixed 2.0s Baseline</option>
               </select>
             </div>
@@ -753,6 +920,37 @@ export const LiveCaptionsPage: React.FC = () => {
           </button>
         </form>
       )}
+
+      <SessionSetupModal
+        open={setupModalOpen}
+        config={sessionConfigState}
+        devices={devices}
+        selectedDeviceId={selectedDeviceId}
+        onSelectDevice={setSelectedDeviceId}
+        onChange={applySessionConfig}
+        onClose={() => setSetupModalOpen(false)}
+        onOpenDiagnostics={() => {
+          setSetupModalOpen(false)
+          setDiagnosticsModalOpen(true)
+        }}
+        onStart={() => {
+          setSetupModalOpen(false)
+          void handleStart()
+        }}
+      />
+
+      <MicDiagnosticsModal
+        open={diagnosticsModalOpen}
+        selectedDeviceId={selectedDeviceId}
+        languageConfig={{
+          language,
+          constraintMode,
+          expectedLanguages,
+          primaryLanguage,
+          noiseSuppression,
+        }}
+        onClose={() => setDiagnosticsModalOpen(false)}
+      />
     </div>
   )
 }

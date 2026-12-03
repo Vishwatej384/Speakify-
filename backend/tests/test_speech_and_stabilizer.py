@@ -45,17 +45,18 @@ def test_telugu_english_code_switch_detection() -> None:
     assert "en" in info["scripts"]
     assert "te" in info["scripts"]
 
-    lang, conf, uncertain, code_switched = evaluate_language_certainty(
+    lang, conf, uncertain, code_switched, unexp = evaluate_language_certainty(
         mixed, detected_lang="te", model_prob=0.88, requested_lang="auto"
     )
     assert lang == "te"
     assert code_switched is True
     assert uncertain is False
+    assert unexp["unexpected_script"] is False
 
 
 def test_language_mismatch_flags_uncertainty() -> None:
     telugu_only = "వీడియో నేను గురువారం సాయంత్రానికి పంపిస్తాను."
-    lang, _, uncertain, _ = evaluate_language_certainty(
+    lang, _, uncertain, _, _ = evaluate_language_certainty(
         telugu_only, detected_lang="en", model_prob=0.72, requested_lang="auto"
     )
     assert uncertain is True

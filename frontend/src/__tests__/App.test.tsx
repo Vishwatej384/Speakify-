@@ -77,6 +77,15 @@ describe('Speakify AuthPage & CaptionItem', () => {
 
     expect(screen.getByText(/I consent to local microphone capture/i)).toBeTruthy()
     expect(screen.getByText(/E2E Caption:/i)).toBeTruthy()
+    expect(screen.getByText(/EN Locked/i)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Smart Setup/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Mic Test/i })).toBeTruthy()
     expect(screen.getByRole('button', { name: /Enter accessibility full-screen/i })).toBeTruthy()
+
+    // Open Smart Session Configuration modal and verify templates render
+    fireEvent.click(screen.getByRole('button', { name: /Smart Setup/i }))
+    expect(screen.getByText(/Smart Session Configuration/i)).toBeTruthy()
+    expect(screen.getByText(/College Lecture/i)).toBeTruthy()
+    expect(screen.getByText(/Multilingual Conversation/i)).toBeTruthy()
   })
 })

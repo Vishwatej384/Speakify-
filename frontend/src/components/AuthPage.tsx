@@ -21,7 +21,7 @@ export const AuthPage: React.FC = () => {
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [preferredLanguage, setPreferredLanguage] = useState('auto')
+  const [preferredLanguage, setPreferredLanguage] = useState('en')
 
   const passwordStrength = useMemo(() => {
     if (!password) return { score: 0, label: 'Empty', color: 'bg-slate-700' }
@@ -250,11 +250,11 @@ export const AuthPage: React.FC = () => {
                       onChange={(e) => setPreferredLanguage(e.target.value)}
                       className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] px-3.5 py-2.5 text-sm focus:border-violet-500 focus:outline-none"
                     >
-                      <option value="auto">Auto-Detect (Multilingual / Code-Switched)</option>
-                      <option value="en">English</option>
+                      <option value="en">English (Recommended Default)</option>
                       <option value="te">Telugu (తెలుగు)</option>
                       <option value="hi">Hindi (हिन्दी)</option>
                       <option value="ta">Tamil (தமிழ்)</option>
+                      <option value="auto">Multilingual (English + Telugu)</option>
                     </select>
                   </div>
                 </>

@@ -136,6 +136,15 @@ export const CaptionItem: React.FC<CaptionItemProps> = ({
             </span>
           )}
 
+          {segment.unexpected_script && (
+            <span
+              title={`Unexpected script detected: ${(segment.unexpected_scripts_found || []).join(', ')}`}
+              className="rounded-md bg-rose-500/20 px-2 py-0.5 text-[11px] font-medium text-rose-300"
+            >
+              Unexpected script ({(segment.unexpected_scripts_found || []).join(', ')})
+            </span>
+          )}
+
           {segment.is_edited && (
             <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
               <Check className="h-3 w-3" /> Confirmed

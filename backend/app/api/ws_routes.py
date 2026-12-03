@@ -86,6 +86,9 @@ async def live_transcribe_ws(websocket: WebSocket, session_id: str) -> None:
         session_cfg = {
             "mode": session.inference_mode,
             "language": session.language_mode,
+            "constraint_mode": getattr(session, "language_constraint_mode", "single"),
+            "expected_languages": getattr(session, "expected_languages_json", None) or [session.primary_language if hasattr(session, "primary_language") else "en"],
+            "primary_language": getattr(session, "primary_language", "en"),
             "translation_target": session.translation_target,
             "noise_suppression": session.noise_suppression,
             "diarization_enabled": session.diarization_enabled,
@@ -105,6 +108,9 @@ async def live_transcribe_ws(websocket: WebSocket, session_id: str) -> None:
         preprocessor,
         mode=session_cfg["mode"],  # type: ignore[arg-type]
         language=session_cfg["language"],
+        constraint_mode=session_cfg["constraint_mode"],
+        expected_languages=session_cfg["expected_languages"],
+        primary_language=session_cfg["primary_language"],
         noise_suppression=session_cfg["noise_suppression"],
         vocabulary_prompt=vocab_prompt,
     )
@@ -169,6 +175,8 @@ async def live_transcribe_ws(websocket: WebSocket, session_id: str) -> None:
                 "text": cap.text,
                 "language": cap.language,
                 "code_switched": cap.code_switched,
+                "unexpected_script": cap.unexpected_script,
+                "unexpected_scripts_found": cap.unexpected_scripts_found,
                 "confidence": cap.confidence,
                 "inference_mode": cap.inference_mode,
                 "preprocessing_ms": cap.preprocessing_ms,
@@ -206,6 +214,8 @@ async def live_transcribe_ws(websocket: WebSocket, session_id: str) -> None:
                     language_confidence=cap.language_confidence,
                     language_uncertain=cap.language_uncertain,
                     code_switched=cap.code_switched,
+                    unexpected_script=cap.unexpected_script,
+                    unexpected_scripts_json=cap.unexpected_scripts_found,
                     speaker_label=attrib.speaker_label,
                     speaker_uncertain=attrib.speaker_uncertain,
                     overlapping_speech=cap.overlapping_speech,
@@ -214,7 +224,9 @@ async def live_transcribe_ws(websocket: WebSocket, session_id: str) -> None:
                     entities_json=cap.entities,
                     words_json=cap.words,
                     inference_mode=cap.inference_mode,
+                    preprocessing_ms=cap.preprocessing_ms,
                     inference_ms=cap.inference_ms,
+                    e2e_latency_ms=cap.e2e_latency_ms,
                     snr_db=cap.snr_db,
                 )
             )
@@ -232,6 +244,8 @@ async def live_transcribe_ws(websocket: WebSocket, session_id: str) -> None:
             "language_confidence": cap.language_confidence,
             "language_uncertain": cap.language_uncertain,
             "code_switched": cap.code_switched,
+            "unexpected_script": cap.unexpected_script,
+            "unexpected_scripts_found": cap.unexpected_scripts_found,
             "speaker_label": attrib.speaker_label,
             "speaker_uncertain": attrib.speaker_uncertain,
             "speaker_color": attrib.color_hex,
@@ -346,9 +360,24 @@ async def live_transcribe_ws(websocket: WebSocket, session_id: str) -> None:
                     if "mode" in cmd:
                         adaptive.set_mode(cmd["mode"])
                         session_cfg["mode"] = cmd["mode"]
-                    if "language" in cmd:
-                        adaptive.language = cmd["language"]
-                        session_cfg["language"] = cmd["language"]
+                    if any(
+                        k in cmd
+                        for k in ("language", "constraint_mode", "expected_languages", "primary_language")
+                    ):
+                        adaptive.update_language_policy(
+                            language=cmd.get("language"),
+                            constraint_mode=cmd.get("constraint_mode"),
+                            expected_languages=cmd.get("expected_languages"),
+                            primary_language=cmd.get("primary_language"),
+                        )
+                        if "language" in cmd:
+                            session_cfg["language"] = cmd["language"]
+                        if "constraint_mode" in cmd:
+                            session_cfg["constraint_mode"] = cmd["constraint_mode"]
+                        if "expected_languages" in cmd:
+                            session_cfg["expected_languages"] = cmd["expected_languages"]
+                        if "primary_language" in cmd:
+                            session_cfg["primary_language"] = cmd["primary_language"]
                     if "noise_suppression" in cmd:
                         adaptive.noise_suppression = bool(cmd["noise_suppression"])
                         session_cfg["noise_suppression"] = bool(cmd["noise_suppression"])

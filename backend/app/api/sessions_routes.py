@@ -65,10 +65,16 @@ def _serialize_session(s: SpeechSession, segment_count: int | None = None) -> di
     return {
         "id": s.id,
         "title": s.title,
+        "session_purpose": getattr(s, "session_purpose", "general"),
+        "template_id": getattr(s, "template_id", None),
         "source_type": s.source_type,
         "status": s.status,
         "inference_mode": s.inference_mode,
         "language_mode": s.language_mode,
+        "language_constraint_mode": getattr(s, "language_constraint_mode", "single"),
+        "expected_languages": getattr(s, "expected_languages_json", None) or [s.language_mode if s.language_mode != "auto" else "en"],
+        "primary_language": getattr(s, "primary_language", "en"),
+        "expected_speaker_count": getattr(s, "expected_speaker_count", None),
         "translation_target": s.translation_target,
         "noise_suppression": s.noise_suppression,
         "diarization_enabled": s.diarization_enabled,
@@ -103,6 +109,8 @@ def _serialize_segment(seg: TranscriptSegment) -> dict:
         "language_confidence": seg.language_confidence,
         "language_uncertain": seg.language_uncertain,
         "code_switched": seg.code_switched,
+        "unexpected_script": bool(getattr(seg, "unexpected_script", False)),
+        "unexpected_scripts_found": getattr(seg, "unexpected_scripts_json", None) or [],
         "speaker_label": seg.speaker_label,
         "speaker_uncertain": seg.speaker_uncertain,
         "overlapping_speech": seg.overlapping_speech,
@@ -112,7 +120,9 @@ def _serialize_segment(seg: TranscriptSegment) -> dict:
         "entities": seg.entities_json or [],
         "words": seg.words_json or [],
         "inference_mode": seg.inference_mode,
+        "preprocessing_ms": getattr(seg, "preprocessing_ms", 0.0),
         "inference_ms": seg.inference_ms,
+        "e2e_latency_ms": getattr(seg, "e2e_latency_ms", 0.0),
         "snr_db": seg.snr_db,
     }
 
@@ -149,13 +159,20 @@ async def create_session(
         if payload.recording_consent
         else None
     )
+    expected_langs = [lang for lang in payload.expected_languages if lang] or [payload.primary_language]
     session = SpeechSession(
         user_id=current_user.id,
         title=payload.title.strip(),
+        session_purpose=payload.session_purpose.strip() or "general",
+        template_id=payload.template_id,
         source_type="live_mic",
         status="idle",
         inference_mode=payload.inference_mode,
         language_mode=payload.language_mode,
+        language_constraint_mode=payload.language_constraint_mode,
+        expected_languages_json=expected_langs,
+        primary_language=payload.primary_language,
+        expected_speaker_count=payload.expected_speaker_count,
         translation_target=payload.translation_target,
         noise_suppression=payload.noise_suppression,
         diarization_enabled=payload.diarization_enabled,
@@ -263,10 +280,21 @@ async def update_session(
         raise HTTPException(status_code=404, detail="Session not found")
     if payload.title is not None:
         session.title = payload.title.strip()
+    if payload.session_purpose is not None:
+        session.session_purpose = payload.session_purpose.strip() or "general"
     if payload.inference_mode is not None:
         session.inference_mode = payload.inference_mode
     if payload.language_mode is not None:
         session.language_mode = payload.language_mode
+    if payload.language_constraint_mode is not None:
+        session.language_constraint_mode = payload.language_constraint_mode
+    if payload.expected_languages is not None:
+        cleaned_langs = [lang for lang in payload.expected_languages if lang]
+        session.expected_languages_json = cleaned_langs or [session.primary_language or "en"]
+    if payload.primary_language is not None:
+        session.primary_language = payload.primary_language
+    if payload.expected_speaker_count is not None:
+        session.expected_speaker_count = payload.expected_speaker_count
     if payload.translation_target is not None:
         session.translation_target = payload.translation_target or None
     if payload.noise_suppression is not None:

@@ -12,7 +12,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 
 from app import __version__
-from app.api import analytics_routes, auth_routes, intelligence_routes, sessions_routes, ws_routes
+from app.api import (
+    analytics_routes,
+    audio_routes,
+    auth_routes,
+    intelligence_routes,
+    sessions_routes,
+    ws_routes,
+)
 from app.config import detect_hardware, get_settings
 from app.database.engine import close_db, get_session_factory, init_db
 from app.database.models import SpeechSession
@@ -86,6 +93,7 @@ app.add_middleware(
 )
 
 app.include_router(auth_routes.router)
+app.include_router(audio_routes.router)
 app.include_router(sessions_routes.router)
 app.include_router(intelligence_routes.router)
 app.include_router(analytics_routes.router)
