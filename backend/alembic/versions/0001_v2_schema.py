@@ -10,10 +10,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-from alembic import op
 
-from app.database.engine import Base
+from alembic import op
 from app.database import models as _models  # noqa: F401
+from app.database.engine import Base
 
 revision: str = "0001_v2_schema"
 down_revision: str | Sequence[str] | None = None

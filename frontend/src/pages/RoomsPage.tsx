@@ -89,18 +89,20 @@ export const RoomsPage: React.FC = () => {
     setRoomStatus('connecting')
 
     const code = joinCode.trim().toUpperCase()
+    let effectiveRole: string = role
     let ticketParam = ''
-    if (role === 'host') {
+    if (user && hostedRoom?.room_code === code) {
       try {
         const ticket = await issueWsTicket('room', code)
         ticketParam = `&ticket=${encodeURIComponent(ticket)}`
+        effectiveRole = 'host'
       } catch {
         // Fallback to non-host viewer if host ticket cannot be issued
       }
     }
     const wsUrl = `${getWsBaseUrl()}/ws/rooms/${code}?name=${encodeURIComponent(
       displayName || 'Viewer'
-    )}&role=${role}&translation=${encodeURIComponent(viewerTranslation)}${ticketParam}`
+    )}&role=${effectiveRole}&translation=${encodeURIComponent(viewerTranslation)}${ticketParam}`
     const ws = new WebSocket(wsUrl)
     wsRef.current = ws
 

@@ -5,11 +5,11 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 
-from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from alembic import command
 from app.config import get_settings
 
 
