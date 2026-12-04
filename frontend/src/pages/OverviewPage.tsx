@@ -12,6 +12,7 @@ import {
 import { apiRequest } from '@/services/api'
 import { useAuth } from '@/stores/AuthContext'
 import { useToast } from '@/components/Toast'
+import { OnboardingWizard } from '@/components/OnboardingWizard'
 import type { NavSection } from '@/components/Layout'
 import type { HardwareProfile, SpeechSession } from '@/types'
 
@@ -32,6 +33,13 @@ export const OverviewPage: React.FC<OverviewProps> = ({ onNavigate }) => {
   } | null>(null)
   const [loading, setLoading] = useState(true)
   const [creatingDemo, setCreatingDemo] = useState(false)
+  const [wizardOpen, setWizardOpen] = useState(() => {
+    try {
+      return typeof localStorage?.getItem === 'function' && !localStorage.getItem('speakify_onboarding_done')
+    } catch {
+      return false
+    }
+  })
 
   const loadData = async () => {
     setLoading(true)
@@ -97,6 +105,13 @@ export const OverviewPage: React.FC<OverviewProps> = ({ onNavigate }) => {
           >
             <Mic className="h-4 w-4" />
             Start Live Captions
+          </button>
+          <button
+            type="button"
+            onClick={() => setWizardOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-violet-500/40 bg-violet-500/10 hover:bg-violet-500/20 px-4 py-2.5 text-sm font-medium text-violet-300 transition"
+          >
+            <Sparkles className="h-4 w-4" /> Setup Wizard
           </button>
           <button
             type="button"
@@ -270,6 +285,12 @@ export const OverviewPage: React.FC<OverviewProps> = ({ onNavigate }) => {
           </div>
         )}
       </div>
+      <OnboardingWizard
+        open={wizardOpen}
+        hardware={hardware}
+        onClose={() => setWizardOpen(false)}
+        onStartLive={() => onNavigate('live')}
+      />
     </div>
   )
 }

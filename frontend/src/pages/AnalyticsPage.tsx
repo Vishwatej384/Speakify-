@@ -38,7 +38,11 @@ export const AnalyticsPage: React.FC = () => {
   } | null>(null)
 
   const [experimentType, setExperimentType] = useState<
-    'fixed_vs_adaptive' | 'noise_suppression_ablation' | 'vocabulary_ablation' | 'code_switched_vs_monolingual'
+    | 'fixed_vs_adaptive'
+    | 'fast_vs_balanced_vs_precision'
+    | 'noise_suppression_ablation'
+    | 'vocabulary_ablation'
+    | 'code_switched_vs_monolingual'
   >('fixed_vs_adaptive')
   const [snrDb, setSnrDb] = useState(6)
   const [runningExp, setRunningExp] = useState(false)
@@ -180,7 +184,8 @@ export const AnalyticsPage: React.FC = () => {
               onChange={(e) => setExperimentType(e.target.value as typeof experimentType)}
               className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] px-3 py-2"
             >
-              <option value="fixed_vs_adaptive">Fixed 2.0s Window vs Adaptive Engine</option>
+              <option value="fixed_vs_adaptive">Fixed 2.0s Window vs Balanced Hybrid</option>
+              <option value="fast_vs_balanced_vs_precision">Fast vs Balanced vs Precision Modes</option>
               <option value="noise_suppression_ablation">Noise Suppression Enabled vs Disabled</option>
               <option value="vocabulary_ablation">Personalized Vocabulary Enabled vs Disabled</option>
               <option value="code_switched_vs_monolingual">Quiet Baseline vs Noisy Adaptive</option>
@@ -277,6 +282,7 @@ export const AnalyticsPage: React.FC = () => {
                 <th className="py-2 pr-3">WER</th>
                 <th className="py-2 pr-3">CER</th>
                 <th className="py-2 pr-3">Crit Info Acc</th>
+                <th className="py-2 pr-3">Wrong Lang / Script</th>
                 <th className="py-2 pr-3">ASR Inf (Med/P95)</th>
                 <th className="py-2 pr-3">E2E Cap (Med/P95)</th>
                 <th className="py-2 pr-3">RTF</th>
@@ -290,6 +296,10 @@ export const AnalyticsPage: React.FC = () => {
                   <td className="py-2.5 pr-3 font-mono">{(r.metrics.wer * 100).toFixed(1)}%</td>
                   <td className="py-2.5 pr-3 font-mono">{(r.metrics.cer * 100).toFixed(1)}%</td>
                   <td className="py-2.5 pr-3 font-mono">{(r.metrics.critical_info_accuracy * 100).toFixed(1)}%</td>
+                  <td className="py-2.5 pr-3 font-mono">
+                    {((r.metrics.wrong_language_rate ?? 0) * 100).toFixed(1)}% /{' '}
+                    {((r.metrics.unexpected_script_rate ?? 0) * 100).toFixed(1)}%
+                  </td>
                   <td className="py-2.5 pr-3 font-mono">
                     {r.metrics.median_latency_ms} / {r.metrics.p95_latency_ms} ms
                   </td>

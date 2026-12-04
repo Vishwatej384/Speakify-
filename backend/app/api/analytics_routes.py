@@ -203,7 +203,13 @@ async def run_experiment(
     if payload.experiment_type == "fixed_vs_adaptive":
         configs = [
             ("[SYNTHETIC] Fixed-Window Baseline (2.0s)", "fixed", True, payload.noise_snr_db, None),
-            ("[SYNTHETIC] Adaptive Engine + Reprocessing", "adaptive", True, payload.noise_snr_db, None),
+            ("[SYNTHETIC] Balanced Hybrid Engine + Reprocessing", "balanced", True, payload.noise_snr_db, None),
+        ]
+    elif payload.experiment_type == "fast_vs_balanced_vs_precision":
+        configs = [
+            ("[SYNTHETIC] Fast Mode (Low Latency)", "fast", True, payload.noise_snr_db, None),
+            ("[SYNTHETIC] Balanced Mode (Hybrid Adaptive)", "balanced", True, payload.noise_snr_db, None),
+            ("[SYNTHETIC] Precision Mode (Beam=4 Deep Context)", "precision", True, payload.noise_snr_db, None),
         ]
     elif payload.experiment_type == "noise_suppression_ablation":
         configs = [

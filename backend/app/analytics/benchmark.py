@@ -35,6 +35,10 @@ class EvaluationMetrics:
     peak_memory_mb: float
     audio_duration_sec: float
     segments_evaluated: int
+    wrong_language_rate: float = 0.0
+    unexpected_script_rate: float = 0.0
+    hallucinations_filtered: int = 0
+    evaluation_split: str = "synthetic_held_out"
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -124,6 +128,31 @@ def compute_der(
     return round(errors / total_speech, 4)
 
 
+def compute_overlap_precision_recall(
+    reference_overlap_windows: list[tuple[float, float]],
+    predicted_overlap_windows: list[tuple[float, float]],
+) -> dict:
+    """Measure 100ms-grid overlap detection precision and recall."""
+    if not reference_overlap_windows and not predicted_overlap_windows:
+        return {"precision": 1.0, "recall": 1.0}
+    max_t = max([e for _, e in reference_overlap_windows + predicted_overlap_windows] + [0.0])
+    tp = fp = fn = 0
+    t = 0.0
+    while t < max_t:
+        r = any(s <= t < e for s, e in reference_overlap_windows)
+        p = any(s <= t < e for s, e in predicted_overlap_windows)
+        if r and p:
+            tp += 1
+        elif p and not r:
+            fp += 1
+        elif r and not p:
+            fn += 1
+        t += 0.1
+    prec = round(tp / (tp + fp), 4) if (tp + fp) > 0 else (1.0 if fn == 0 else 0.0)
+    rec = round(tp / (tp + fn), 4) if (tp + fn) > 0 else 1.0
+    return {"precision": prec, "recall": rec}
+
+
 async def run_pipeline_benchmark(
     *,
     audio: np.ndarray,
@@ -134,16 +163,23 @@ async def run_pipeline_benchmark(
     vocabulary_prompt: str | None = None,
     whisper: WhisperEngine | None = None,
     reference_turns: list[tuple[float, float, str]] | None = None,
+    evaluation_split: str = "synthetic_held_out",
 ) -> dict:
     """Run an end-to-end audio benchmark separating pure ASR inference vs E2E chunk-to-caption latency."""
     engine_asr = whisper or WhisperEngine()
     pre = AudioPreprocessor()
     diarizer = OnlineSpeakerDiarizer()
+    constraint_mode = "constrained_multi" if reference_language == "mixed" else "single"
+    expected_langs = ["en", "te"] if reference_language == "mixed" else [reference_language]
+    primary_lang = "en" if reference_language == "mixed" else reference_language
     adaptive = AdaptiveInferenceEngine(
         engine_asr,
         pre,
         mode=mode,  # type: ignore[arg-type]
         language="auto" if reference_language == "mixed" else reference_language,
+        constraint_mode=constraint_mode,
+        expected_languages=expected_langs,
+        primary_language=primary_lang,
         noise_suppression=noise_suppression,
         vocabulary_prompt=vocabulary_prompt,
     )
@@ -155,6 +191,7 @@ async def run_pipeline_benchmark(
     cpu_samples: list[float] = []
     hypotheses: list[str] = []
     detected_langs: list[str] = []
+    unexpected_hits = 0
     predicted_turns: list[tuple[float, float, str]] = []
 
     proc = psutil.Process()
@@ -176,6 +213,8 @@ async def run_pipeline_benchmark(
             if cap.is_final:
                 hypotheses.append(cap.text)
                 detected_langs.append(cap.language)
+                if getattr(cap, "unexpected_script", False):
+                    unexpected_hits += 1
                 inference_latencies.append(cap.inference_ms)
                 e2e_latencies.append(cap.e2e_latency_ms)
                 attrib = diarizer.assign_speaker(
@@ -187,6 +226,8 @@ async def run_pipeline_benchmark(
     if tail and tail.text:
         hypotheses.append(tail.text)
         detected_langs.append(tail.language)
+        if getattr(tail, "unexpected_script", False):
+            unexpected_hits += 1
         inference_latencies.append(tail.inference_ms)
         e2e_latencies.append(tail.e2e_latency_ms)
         attrib = diarizer.assign_speaker(
@@ -214,6 +255,10 @@ async def run_pipeline_benchmark(
             else 0.0
         )
 
+    telemetry_dict = adaptive.get_telemetry().to_dict()
+    wrong_lang_rate = round(1.0 - lang_acc, 4) if detected_langs else 0.0
+    unexpected_rate = round(unexpected_hits / max(len(hypotheses), 1), 4) if hypotheses else 0.0
+
     inf_arr = np.array(inference_latencies if inference_latencies else [0.0], dtype=np.float64)
     e2e_arr = np.array(e2e_latencies if e2e_latencies else [0.0], dtype=np.float64)
     metrics = EvaluationMetrics(
@@ -232,6 +277,10 @@ async def run_pipeline_benchmark(
         peak_memory_mb=round(proc.memory_info().rss / (1024**2), 2),
         audio_duration_sec=round(audio_dur, 2),
         segments_evaluated=len(hypotheses),
+        wrong_language_rate=wrong_lang_rate,
+        unexpected_script_rate=unexpected_rate,
+        hallucinations_filtered=int(telemetry_dict.get("hallucinations_filtered", 0)),
+        evaluation_split=evaluation_split,
     )
 
     return {
@@ -239,6 +288,6 @@ async def run_pipeline_benchmark(
         "hypothesis": full_hyp,
         "reference": reference_text,
         "predicted_turns": predicted_turns,
-        "telemetry": adaptive.get_telemetry().to_dict(),
+        "telemetry": telemetry_dict,
         "hardware": detect_hardware().to_dict(),
     }

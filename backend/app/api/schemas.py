@@ -123,6 +123,7 @@ class VocabularyCreateRequest(BaseModel):
 class BenchmarkExperimentRequest(BaseModel):
     experiment_type: Literal[
         "fixed_vs_adaptive",
+        "fast_vs_balanced_vs_precision",
         "noise_suppression_ablation",
         "vocabulary_ablation",
         "code_switched_vs_monolingual",

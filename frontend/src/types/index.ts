@@ -182,6 +182,10 @@ export interface BenchmarkRun {
     peak_memory_mb: number;
     audio_duration_sec: number;
     segments_evaluated: number;
+    wrong_language_rate?: number;
+    unexpected_script_rate?: number;
+    hallucinations_filtered?: number;
+    evaluation_split?: string;
   };
   hardware: Record<string, unknown>;
   notes: string;
