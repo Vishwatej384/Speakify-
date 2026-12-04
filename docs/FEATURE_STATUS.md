@@ -2,25 +2,20 @@
 
 Status Legend: `Planned` | `In progress` | `Implemented` | `Tested` | `Blocked`
 
-| ID | Feature / Capability | Phase | Status | Independent Verification Notes |
+| ID | Feature / Capability | Version | Status | Independent Verification Notes |
 |---|---|---|---|---|
-| F0 | Authentication (Signup / Login / Profile / Isolation) | 1 | Tested | Pytest (JWT, bcrypt, rate-limit, prod secret check, user isolation) + Browser QA |
-| F1 | Real-Time Speech-to-Text & Bounded Queue | 1 | Tested | Bounded queue backpressure & WS PCM16 streaming tested in Pytest; **manual physical mic test required** |
-| F2 | Multilingual Code-Switched Recognition (Te-En) | 1 | Tested | `mlx large-v3-turbo` achieved 10% WER / 9.09% CER preserving Telugu script on `[SYNTHETIC]` TTS; `small` transliterates Telugu |
-| F3 | Intelligent Background Noise Suppression & VAD | 1 | Tested | Silero VAD (ONNX) + `noisereduce` + clipping/SNR tests + 6 dB SNR ablation verified |
-| F4 | Speaker Diarization (Online + Manual Rename) | 2 | Tested | Pitch+MFCC clustering achieved `0.0` DER on multi-speaker fixture; inline rename verified in Browser QA |
-| F5 | Overlapping Speech Detection | 3 | Tested | Autocorrelation periodicity + flatness detector verified on single vs simultaneous speakers |
-| F6 | Live Translation (Stacked & Side-by-Side) | 2 | Tested | Async pipeline + honest local model unavailability reporting tested; requires NLLB/Ollama download for live translation |
-| F7 | Confidence-Aware Captions & Entity Highlighting | 2 | Tested | SNR-calibrated confidence + entity spans + inline edit verified in Pytest & Browser QA |
-| F8 | Adaptive Speech Inference Engine | 3 | Tested | Pause-aligned segmentation + selective reprocessing reduced noisy 6 dB WER from 37.5% (fixed) to 25.0% (adaptive) |
-| F9 | Automatic Meeting Summaries | 2 | Tested | Extractive + optional Ollama summary with timestamp citations verified |
-| F10 | Automatic Action Item Extraction | 2 | Tested | Extraction + `Unspecified` fallback + false-name filtering + CSV/JSON export verified |
-| F11 | Chat With Your Conversations (Local RAG) | 2 | Tested | `intfloat/multilingual-e5-small` + FAISS achieved 4/4 on English & Telugu queries; off-topic guardrail verified |
-| F12 | Intelligent Transcript Search & Audio Jump | 2 | Tested | Keyword, semantic, hybrid, speaker, language filters verified in Pytest & Browser QA |
-| F13 | Personalized Vocabulary Engine | 2 | Tested | CRUD + Whisper initial_prompt injection verified |
-| F14 | Multi-Device Live Rooms (Code / URL / QR) | 3 | Tested | Room creation, QR SVG, WS host role enforcement & broadcast verified |
-| F15 | Accessibility Mode (WCAG 2.2 AA) | 3 | Tested | Fullscreen stage toggle, font scaling, high contrast & pause-scroll verified in Browser QA |
-| F16 | Offline Privacy Mode & Consent Controls | 1 | Tested | Explicit mic consent, recording OFF default, retention purge, archive export & delete-all verified |
-| F17 | Session Management & Exports (TXT/CSV/JSON/PDF/SRT/VTT) | 1 | Tested | Full CRUD + all 6 export formats verified in Pytest |
-| F18 | Audio File Transcription Upload | 2 | Tested | Upload validation, owner-only job polling & async worker verified in Pytest |
-| F19 | AI Performance & Benchmarking Dashboard | 3 | Tested | Separate ASR Inference vs E2E Caption latency, `jiwer` WER/CER, DER, RTF & charts verified in Browser QA |
+| F0 | Authentication, Bcrypt, PyJWT (`0` CVEs) & Isolation | V1+V2 | Tested | Pytest + `pip-audit --desc` (0 CVEs after PyJWT migration) + Browser E2E |
+| F1 | Real-Time Speech-to-Text, Bounded Queue & WS Tickets | V1+V2 | Tested | Single-use 60s WS tickets (`POST /api/auth/ws-ticket`), backpressure & reconnect tested; **manual physical mic test required** |
+| F2 | Constrained Multilingual ID, Hysteresis & Script Protection | V2 (Phase A) | Tested | Enforced `single`/`constrained_multi`/`unrestricted` decoding, Indic family prior, Urdu/Cyrillic/CJK rejection (`0.0%` wrong-lang & unexpected-script on M4 fixtures) + silence hallucination suppression |
+| F3 | Hybrid Inference Engine (`Fast`, `Balanced`, `Precision`, `Fixed`) | V2 (Phase A) | Tested | Pause-aligned dynamic segmentation, M4 MLX (`small` vs `large-v3-turbo-q4`) & Pytest ablation verified |
+| F4 | Smart Session Setup Modal & 7 Templates | V2 (Phase A) | Tested | Templates, language constraints, defaults (`en`, `balanced`, translation `Off`) & active config bar verified in Browser E2E + Vitest |
+| F5 | Pre-Session Mic Diagnostics & WAV ASR Check | V2 (Phase A) | Tested | Live dBFS/SNR/clipping UI + `POST /api/audio/test-transcribe` endpoint verified in Pytest |
+| F6 | Alembic Migrations, PostgreSQL `asyncpg`, `/api/ready`, Demo Mode & Proxies | V2 (Phase B) | Tested | Idempotent SQLite + PostgreSQL Alembic migrations, `/api/ready`, Demo Mode HTTP 403 upload blocks, Caddy/Nginx configs |
+| F7 | Live Important Info, Decision Log & Catch Me Up | V2 (Phase C) | Tested | Live WS extraction + CRUD triage + 1m/5m/10m Catch Me Up tested in Pytest |
+| F8 | Smart Bookmarks, Interactive Timeline & Workspace / `.ics` | V2 (Phase C) | Tested | Bookmarks, timeline aggregation, agenda/workspace notes, `.ics` export & Session Comparison verified in Pytest + Browser E2E |
+| F9 | Transcript Correction History, Revert & Opt-In Dataset | V2 (Phase C) | Tested | Full revision audit log, revert action, and JSONL export (explicitly non-auto-retraining) verified |
+| F10 | Intelligent Study Mode (Notes, Flashcards, Practice Qs, MD/PDF) | V2 (Phase C) | Tested | Topic summaries, flashcards, AI-labeled practice questions, MD & `%PDF` export verified in Pytest + Browser E2E |
+| F11 | Speaker Diarization Guards, Calibration & Per-Speaker Stats | V2 (Phase C) | Tested | `<0.65s` guard prevents spurious profiles; consent-gated voice calibration & turn/share stats verified |
+| F12 | Guarded Multilingual RAG + Retrieval Evaluation | V2 (Phase C) | Tested | Prompt-injection `<untrusted_transcript_data>` delimiters + `GET /api/rag/evaluate` (Recall@k / MRR@k) verified |
+| F13 | Accessibility Mode (Reduced Motion, Large Text, Speaker Shapes) | V1+V2 | Tested | Color-independent speaker glyphs, WCAG focus rings, Reduced Motion & Large Text presets verified in Vitest + Browser E2E |
+| F14 | Expanded Benchmarking Lab & Setup Wizard | V2 (Phase D) | Tested | `wrong_language_rate`, `unexpected_script_rate`, `compute_overlap_precision_recall`, 3-step Setup Wizard verified in Pytest + Browser E2E |
