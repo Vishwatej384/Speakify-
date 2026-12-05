@@ -1,0 +1,6 @@
+# Cross-platform CPU inference bundle (Windows, macOS, Linux — no GPU required)
+-r requirements-base.txt
+faster-whisper>=1.1.0
+onnxruntime>=1.19.0
+torch>=2.4.0
+torchaudio>=2.4.0

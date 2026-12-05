@@ -1,0 +1,7 @@
+# Optional local AI features (Multilingual RAG Embeddings, NLLB Translation, optional whisper.cpp)
+sentence-transformers>=3.2.0
+faiss-cpu>=1.9.0
+transformers>=4.45.0
+sentencepiece>=0.2.0
+# Optional C++ GGML engine (uncomment if compiling/installing pywhispercpp):
+# pywhispercpp>=1.2.0

@@ -16,6 +16,7 @@ export interface SessionConfigState {
   diarizationEnabled: boolean
   recordingConsent: boolean
   micConsent: boolean
+  remoteAudioConsent?: boolean
   createRoom: boolean
 }
 
@@ -144,6 +145,7 @@ interface Props {
   config: SessionConfigState
   devices: MicrophoneDevice[]
   selectedDeviceId: string
+  deploymentMode?: 'local' | 'hosted' | 'demo'
   onSelectDevice: (id: string) => void
   onChange: (next: SessionConfigState) => void
   onClose: () => void
@@ -156,6 +158,7 @@ export const SessionSetupModal: React.FC<Props> = ({
   config,
   devices,
   selectedDeviceId,
+  deploymentMode = 'local',
   onSelectDevice,
   onChange,
   onClose,
@@ -481,11 +484,16 @@ export const SessionSetupModal: React.FC<Props> = ({
           <label className="inline-flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
-              checked={config.recordingConsent}
+              disabled={deploymentMode === 'demo'}
+              checked={deploymentMode === 'demo' ? false : config.recordingConsent}
               onChange={(e) => onChange({ ...config, recordingConsent: e.target.checked })}
               className="accent-violet-600"
             />
-            <span>Save Consented Audio (.wav)</span>
+            <span>
+              {deploymentMode === 'demo'
+                ? 'Audio Recording Disabled (Public Demo Mode)'
+                : 'Save Consented Audio (.wav)'}
+            </span>
           </label>
           <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-violet-300">
             <input
@@ -494,8 +502,23 @@ export const SessionSetupModal: React.FC<Props> = ({
               onChange={(e) => onChange({ ...config, micConsent: e.target.checked })}
               className="accent-violet-600"
             />
-            <span>I consent to local microphone capture</span>
+            <span>
+              {deploymentMode === 'hosted'
+                ? 'I consent to microphone capture'
+                : 'I consent to local microphone capture'}
+            </span>
           </label>
+          {deploymentMode === 'hosted' && (
+            <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-amber-300 sm:col-span-2">
+              <input
+                type="checkbox"
+                checked={Boolean(config.remoteAudioConsent)}
+                onChange={(e) => onChange({ ...config, remoteAudioConsent: e.target.checked })}
+                className="accent-amber-500"
+              />
+              <span>Hosted Web Mode: I consent to sending microphone audio to the configured remote server for transcription</span>
+            </label>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--border-subtle)]">

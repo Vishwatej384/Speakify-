@@ -82,6 +82,8 @@ export const LiveCaptionsPage: React.FC = () => {
   const [noiseSuppression, setNoiseSuppression] = useState(true)
   const [diarizationEnabled, setDiarizationEnabled] = useState(true)
   const [micConsent, setMicConsent] = useState(false)
+  const [remoteAudioConsent, setRemoteAudioConsent] = useState(false)
+  const [deploymentMode, setDeploymentMode] = useState<'local' | 'hosted' | 'demo'>('local')
   const [recordingConsent, setRecordingConsent] = useState(false)
   const [createRoom, setCreateRoom] = useState(false)
   const [setupModalOpen, setSetupModalOpen] = useState(false)
@@ -172,6 +174,16 @@ export const LiveCaptionsPage: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey)
   }, [fullscreen])
 
+  useEffect(() => {
+    void apiRequest<{ deployment_mode?: 'local' | 'hosted' | 'demo' }>('/api/ready')
+      .then((res) => {
+        if (res.deployment_mode) setDeploymentMode(res.deployment_mode)
+      })
+      .catch(() => {
+        // fallback safely to local defaults when readiness endpoint unavailable
+      })
+  }, [])
+
   const sessionConfigState: SessionConfigState = {
     title,
     sessionPurpose,
@@ -186,6 +198,7 @@ export const LiveCaptionsPage: React.FC = () => {
     diarizationEnabled,
     recordingConsent,
     micConsent,
+    remoteAudioConsent,
     createRoom,
   }
 
@@ -202,8 +215,9 @@ export const LiveCaptionsPage: React.FC = () => {
     setMode(next.mode)
     setNoiseSuppression(next.noiseSuppression)
     setDiarizationEnabled(next.diarizationEnabled)
-    setRecordingConsent(next.recordingConsent)
+    setRecordingConsent(deploymentMode === 'demo' ? false : next.recordingConsent)
     setMicConsent(next.micConsent)
+    setRemoteAudioConsent(Boolean(next.remoteAudioConsent))
     setCreateRoom(next.createRoom)
   }
 
@@ -216,6 +230,13 @@ export const LiveCaptionsPage: React.FC = () => {
   const handleStart = async () => {
     if (!micConsent) {
       notify('Please confirm explicit microphone consent before starting captioning.', 'error')
+      return
+    }
+    if (deploymentMode === 'hosted' && !remoteAudioConsent) {
+      notify(
+        'Hosted Web Mode streams audio to the remote server. Please confirm remote audio processing consent.',
+        'error'
+      )
       return
     }
     try {
@@ -875,12 +896,16 @@ export const LiveCaptionsPage: React.FC = () => {
               <label className="inline-flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={recordingConsent}
-                  disabled={isCapturing}
+                  checked={deploymentMode === 'demo' ? false : recordingConsent}
+                  disabled={isCapturing || deploymentMode === 'demo'}
                   onChange={(e) => setRecordingConsent(e.target.checked)}
                   className="accent-violet-600 rounded"
                 />
-                <span>Save Consented Audio (Optional)</span>
+                <span>
+                  {deploymentMode === 'demo'
+                    ? 'Audio Saving Disabled (Demo Mode)'
+                    : 'Save Consented Audio (Optional)'}
+                </span>
               </label>
 
               <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-violet-300">
@@ -891,8 +916,25 @@ export const LiveCaptionsPage: React.FC = () => {
                   onChange={(e) => setMicConsent(e.target.checked)}
                   className="accent-violet-600 rounded"
                 />
-                <span>I consent to local microphone capture</span>
+                <span>
+                  {deploymentMode === 'hosted'
+                    ? 'I consent to microphone capture'
+                    : 'I consent to local microphone capture'}
+                </span>
               </label>
+
+              {deploymentMode === 'hosted' && (
+                <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-amber-300">
+                  <input
+                    type="checkbox"
+                    checked={remoteAudioConsent}
+                    disabled={isCapturing}
+                    onChange={(e) => setRemoteAudioConsent(e.target.checked)}
+                    className="accent-amber-500 rounded"
+                  />
+                  <span>I consent to remote audio processing (Hosted Mode)</span>
+                </label>
+              )}
             </div>
 
             {/* Live Waveform */}
@@ -1180,6 +1222,7 @@ export const LiveCaptionsPage: React.FC = () => {
         config={sessionConfigState}
         devices={devices}
         selectedDeviceId={selectedDeviceId}
+        deploymentMode={deploymentMode}
         onSelectDevice={setSelectedDeviceId}
         onChange={applySessionConfig}
         onClose={() => setSetupModalOpen(false)}

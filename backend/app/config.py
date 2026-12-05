@@ -297,7 +297,7 @@ class Settings(BaseSettings):
     )
 
     env: str = "development"
-    deployment_mode: Literal["local", "demo"] = "local"
+    deployment_mode: Literal["local", "hosted", "demo"] = "local"
     host: str = "127.0.0.1"
     port: int = 8000
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"

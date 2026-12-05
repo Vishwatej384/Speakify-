@@ -1,12 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { AuthPage } from '@/components/AuthPage'
 import { CaptionItem } from '@/components/CaptionItem'
+import { OnboardingWizard } from '@/components/OnboardingWizard'
 import { ToastProvider } from '@/components/Toast'
 import { LiveCaptionsPage } from '@/pages/LiveCaptionsPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { AuthProvider } from '@/stores/AuthContext'
-import type { TranscriptSegment } from '@/types'
+import type { HardwareProfile, TranscriptSegment } from '@/types'
 
 describe('Speakify AuthPage & CaptionItem', () => {
   it('renders Sign In and switches to Create Account signup form', () => {
@@ -90,16 +91,138 @@ describe('Speakify AuthPage & CaptionItem', () => {
     expect(screen.getByText(/Multilingual Conversation/i)).toBeTruthy()
   })
 
-  it('renders accessibility reduced motion & large text controls in SettingsPage', () => {
+  it('renders accessibility reduced motion, large text, and V3 hardware calibration controls in SettingsPage', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          hardware: {
+            os_name: 'Windows',
+            os_version: '11',
+            architecture: 'AMD64',
+            cpu_brand: 'Intel Core i5-1240P',
+            cpu_cores_physical: 12,
+            cpu_cores_logical: 16,
+            ram_total_gb: 16,
+            is_apple_silicon: false,
+            gpu_vendor: 'Intel Integrated',
+            gpu_name: 'Iris Xe',
+            mlx_available: false,
+            cuda_available: false,
+            available_backends: ['faster-whisper-cpu'],
+            recommended_backend: 'faster-whisper',
+            recommended_model: 'small',
+            recommended_compute_type: 'int8',
+            ollama_installed: false,
+          },
+          speech_engine: {
+            backend: 'faster-whisper',
+            model: 'small',
+            compute_type: 'int8',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    )
+
+    try {
+      render(
+        <ToastProvider>
+          <AuthProvider>
+            <SettingsPage />
+          </AuthProvider>
+        </ToastProvider>
+      )
+
+      expect(screen.getByLabelText(/Reduced Motion/i)).toBeTruthy()
+      expect(screen.getByLabelText(/Large Text/i)).toBeTruthy()
+      expect(await screen.findByRole('button', { name: /Run Host Calibration/i })).toBeTruthy()
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it('shows explicit remote audio processing consent when deployment_mode is hosted', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          status: 'ready',
+          deployment_mode: 'hosted',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    )
+
+    try {
+      render(
+        <ToastProvider>
+          <AuthProvider>
+            <LiveCaptionsPage />
+          </AuthProvider>
+        </ToastProvider>
+      )
+
+      expect(
+        await screen.findByText(/I consent to remote audio processing \(Hosted Mode\)/i)
+      ).toBeTruthy()
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it('walks through the 5-step V3 OnboardingWizard across hardware, model skip, languages, mic, and finish', () => {
+    const hw: HardwareProfile = {
+      os_name: 'Linux',
+      os_version: '6.8',
+      architecture: 'x86_64',
+      cpu_brand: 'AMD Ryzen 5 5500U',
+      cpu_cores_physical: 6,
+      cpu_cores_logical: 12,
+      ram_total_gb: 8,
+      ram_available_gb: 4.5,
+      free_disk_gb: 42,
+      is_apple_silicon: false,
+      gpu_vendor: 'AMD Integrated',
+      mlx_available: false,
+      cuda_available: false,
+      acceleration_verified: false,
+      available_backends: ['faster-whisper-cpu'],
+      recommended_backend: 'faster-whisper',
+      recommended_model: 'base',
+      recommended_compute_type: 'int8',
+      ollama_installed: false,
+    }
+    const onClose = vi.fn()
+    const onStartLive = vi.fn()
+
     render(
       <ToastProvider>
         <AuthProvider>
-          <SettingsPage />
+          <OnboardingWizard open hardware={hw} onClose={onClose} onStartLive={onStartLive} />
         </AuthProvider>
       </ToastProvider>
     )
 
-    expect(screen.getByLabelText(/Reduced Motion/i)).toBeTruthy()
-    expect(screen.getByLabelText(/Large Text/i)).toBeTruthy()
+    // Step 1: Hardware compatibility
+    expect(screen.getByText(/Step 1 of 5/i)).toBeTruthy()
+    expect(screen.getByText(/AMD Ryzen 5 5500U/i)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Next Step/i }))
+
+    // Step 2: Models & optional AI skip checkbox
+    expect(screen.getByText(/Step 2 of 5/i)).toBeTruthy()
+    expect(screen.getByText(/Skip optional translation/i)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Next Step/i }))
+
+    // Step 3: Spoken languages & processing mode
+    expect(screen.getByText(/Step 3 of 5/i)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Next Step/i }))
+
+    // Step 4: Mic check
+    expect(screen.getByText(/Step 4 of 5/i)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Test Microphone Permission/i })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Next Step/i }))
+
+    // Step 5: Summary & Launch
+    expect(screen.getByText(/Step 5 of 5/i)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Save & Open Live Studio/i })).toBeTruthy()
   })
 })
