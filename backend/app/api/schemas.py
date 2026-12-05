@@ -32,7 +32,15 @@ class ProfileUpdateRequest(BaseModel):
     full_name: str | None = Field(default=None, min_length=2, max_length=120)
     preferred_language: str | None = Field(default=None, max_length=16)
     preferred_theme: Literal["dark", "light", "high-contrast"] | None = None
-    default_mode: Literal["fast", "balanced", "precision", "adaptive", "accuracy", "fixed"] | None = None
+    default_mode: Literal[
+        "fast",
+        "balanced",
+        "precision",
+        "high_accuracy_recording",
+        "adaptive",
+        "accuracy",
+        "fixed",
+    ] | None = None
 
 
 class PasswordChangeRequest(BaseModel):
@@ -51,7 +59,15 @@ class SessionCreateRequest(BaseModel):
     title: str = Field(default="Live Caption Session", min_length=1, max_length=200)
     session_purpose: str = Field(default="general", max_length=120)
     template_id: str | None = Field(default=None, max_length=48)
-    inference_mode: Literal["fast", "balanced", "precision", "adaptive", "accuracy", "fixed"] = "balanced"
+    inference_mode: Literal[
+        "fast",
+        "balanced",
+        "precision",
+        "high_accuracy_recording",
+        "adaptive",
+        "accuracy",
+        "fixed",
+    ] = "balanced"
     language_mode: str = Field(default="en", max_length=16)
     language_constraint_mode: Literal["single", "constrained_multi", "unrestricted"] = "single"
     expected_languages: list[str] = Field(default_factory=lambda: ["en"])
@@ -67,7 +83,15 @@ class SessionCreateRequest(BaseModel):
 class SessionUpdateRequest(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     session_purpose: str | None = Field(default=None, max_length=120)
-    inference_mode: Literal["fast", "balanced", "precision", "adaptive", "accuracy", "fixed"] | None = None
+    inference_mode: Literal[
+        "fast",
+        "balanced",
+        "precision",
+        "high_accuracy_recording",
+        "adaptive",
+        "accuracy",
+        "fixed",
+    ] | None = None
     language_mode: str | None = Field(default=None, max_length=16)
     language_constraint_mode: Literal["single", "constrained_multi", "unrestricted"] | None = None
     expected_languages: list[str] | None = None

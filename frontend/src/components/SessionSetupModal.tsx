@@ -11,7 +11,7 @@ export interface SessionConfigState {
   primaryLanguage: string
   translationTarget: string
   expectedSpeakerCount: number | ''
-  mode: 'fast' | 'balanced' | 'precision' | 'fixed'
+  mode: 'fast' | 'balanced' | 'precision' | 'high_accuracy_recording' | 'fixed'
   noiseSuppression: boolean
   diarizationEnabled: boolean
   recordingConsent: boolean
@@ -409,6 +409,7 @@ export const SessionSetupModal: React.FC<Props> = ({
               <option value="fast">Fast (Low Latency)</option>
               <option value="balanced">Balanced (Hybrid Adaptive)</option>
               <option value="precision">Precision (High Accuracy)</option>
+              <option value="high_accuracy_recording">High Accuracy Recording (Full Sentence/Clause)</option>
               <option value="fixed">Fixed 2.0s Baseline</option>
             </select>
           </div>

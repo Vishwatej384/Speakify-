@@ -33,8 +33,16 @@ import { apiRequest, getWsBaseUrl, issueWsTicket } from '@/services/api'
 import { useAuth } from '@/stores/AuthContext'
 import type { AudioMetrics, EngineTelemetry, SpeechSession, TranscriptSegment } from '@/types'
 
-function normalizeMode(raw?: string): 'fast' | 'balanced' | 'precision' | 'fixed' {
-  if (raw === 'fast' || raw === 'fixed' || raw === 'precision' || raw === 'balanced') return raw
+function normalizeMode(raw?: string): 'fast' | 'balanced' | 'precision' | 'high_accuracy_recording' | 'fixed' {
+  if (
+    raw === 'fast' ||
+    raw === 'fixed' ||
+    raw === 'precision' ||
+    raw === 'balanced' ||
+    raw === 'high_accuracy_recording'
+  ) {
+    return raw
+  }
   if (raw === 'accuracy') return 'precision'
   return 'balanced'
 }
@@ -55,9 +63,11 @@ export const LiveCaptionsPage: React.FC = () => {
   const [title, setTitle] = useState('Live Lecture / Meeting')
   const [sessionPurpose, setSessionPurpose] = useState('general')
   const [templateId, setTemplateId] = useState<string | null>(null)
-  const [mode, setMode] = useState<'fast' | 'balanced' | 'precision' | 'fixed'>(
+  const [mode, setMode] = useState<'fast' | 'balanced' | 'precision' | 'high_accuracy_recording' | 'fixed'>(
     normalizeMode(user?.default_mode)
   )
+  const [preprocessMode, setPreprocessMode] = useState<'raw' | 'standard' | 'noisy'>('standard')
+  const [delayedWarning, setDelayedWarning] = useState<string | null>(null)
   const [language, setLanguage] = useState(user?.preferred_language || 'en')
   const [constraintMode, setConstraintMode] = useState<'single' | 'constrained_multi' | 'unrestricted'>(
     user?.preferred_language === 'auto' ? 'constrained_multi' : 'single'
@@ -121,6 +131,7 @@ export const LiveCaptionsPage: React.FC = () => {
     selectedDeviceId,
     setSelectedDeviceId,
     waveform,
+    captureDiag,
     isCapturing,
     isPaused,
     error: micError,
@@ -323,9 +334,14 @@ export const LiveCaptionsPage: React.FC = () => {
             setLiveFacts((prev) => [msg.fact, ...prev].slice(0, 30))
           } else if (msg.type === 'live_decision' && msg.decision) {
             setLiveDecisions((prev) => [msg.decision, ...prev].slice(0, 20))
+          } else if (msg.type === 'status' && msg.status === 'delayed_processing') {
+            setDelayedWarning(
+              `Delayed processing: queue=${msg.queue_depth} (${msg.dropped_chunks ?? 0} overflow drops)`
+            )
           } else if (msg.type === 'telemetry') {
             setAudioMetrics(msg.audio)
             setTelemetry(msg.engine)
+            if (!msg.engine?.delayed_processing) setDelayedWarning(null)
           } else if (msg.type === 'error') {
             notify(msg.message || 'Inference error', 'error')
           }
@@ -755,6 +771,7 @@ export const LiveCaptionsPage: React.FC = () => {
                 <option value="balanced">Balanced (Recommended)</option>
                 <option value="fast">Fast Mode (Low Latency)</option>
                 <option value="precision">Precision Mode (Deep Context)</option>
+                <option value="high_accuracy_recording">High Accuracy Recording (Full Sentence)</option>
                 <option value="fixed">Fixed 2.0s Baseline</option>
               </select>
             </div>
@@ -811,6 +828,24 @@ export const LiveCaptionsPage: React.FC = () => {
                   className="accent-violet-600 rounded"
                 />
                 <span>Noise Suppression</span>
+              </label>
+
+              <label className="inline-flex items-center gap-1.5">
+                <span className="text-[var(--text-secondary)]">DSP:</span>
+                <select
+                  value={preprocessMode}
+                  onChange={(e) => {
+                    const pm = e.target.value as typeof preprocessMode
+                    setPreprocessMode(pm)
+                    sendConfigUpdate({ preprocess_mode: pm })
+                  }}
+                  aria-label="Preprocessing Mode"
+                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2 py-0.5 text-xs"
+                >
+                  <option value="raw">Raw (Minimal)</option>
+                  <option value="standard">Standard</option>
+                  <option value="noisy">Noisy Env</option>
+                </select>
               </label>
 
               <label className="inline-flex items-center gap-2 cursor-pointer">
@@ -882,12 +917,18 @@ export const LiveCaptionsPage: React.FC = () => {
             <div className="rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[var(--text-secondary)]">
               <span className="inline-flex items-center gap-1.5 text-violet-300">
                 <Activity className="h-3.5 w-3.5" />
-                Adaptive Window: {telemetry.target_window_sec}s ({telemetry.strategy_reason})
+                Window: {telemetry.target_window_sec}s · DSP: {preprocessMode} ({telemetry.strategy_reason})
               </span>
               <span>
-                Queue: {telemetry.queue_depth} · CPU: {telemetry.cpu_percent}% · RAM:{' '}
-                {telemetry.ram_percent}% · Reprocessed: {telemetry.reprocess_count}
+                Capture: {captureDiag.captureMode} {captureDiag.inputSampleRate}→16kHz · Queue: {telemetry.queue_depth} · RTF: {telemetry.last_rtf ?? '—'}x · Reproc: {telemetry.reprocess_count}
               </span>
+            </div>
+          )}
+
+          {delayedWarning && (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs text-amber-300 flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 shrink-0" />
+              {delayedWarning} — Delayed processing active to preserve accuracy without silent audio loss.
             </div>
           )}
 

@@ -1,10 +1,11 @@
-"""Audio preprocessing pipeline: DC removal, high-pass, noise suppression, Silero VAD, SNR & overlap detection."""
+"""Stateful audio preprocessing pipeline: DC removal, continuous high-pass, mode-aware noise suppression, Silero VAD, SNR & overlap detection."""
 
 from __future__ import annotations
 
 import logging
 import threading
 from dataclasses import asdict, dataclass
+from typing import Literal
 
 import noisereduce as nr
 import numpy as np
@@ -13,11 +14,12 @@ from scipy import signal
 logger = logging.getLogger(__name__)
 
 SAMPLE_RATE = 16000
+PreprocessingMode = Literal["raw", "standard", "noisy"]
 
 
 @dataclass
 class AudioMetrics:
-    """Measured acoustic quality and speech activity telemetry for an audio chunk."""
+    """Measured acoustic quality and speech activity telemetry for an audio chunk or window."""
 
     rms: float
     peak: float
@@ -29,15 +31,16 @@ class AudioMetrics:
     overlap_score: float
     overlapping_speech: bool
     quality_label: str  # good | fair | noisy | clipping | silent
+    vad_mode: str = "energy"
 
     def to_dict(self) -> dict:
         return asdict(self)
 
 
 class SileroVADDetector:
-    """Thread-safe Silero VAD wrapper with energy-based fallback."""
+    """Thread-safe Silero VAD wrapper with stateful streaming & spectral energy fallback."""
 
-    def __init__(self, threshold: float = 0.45) -> None:
+    def __init__(self, threshold: float = 0.42) -> None:
         self.threshold = threshold
         self._lock = threading.Lock()
         self._model = None
@@ -62,13 +65,27 @@ class SileroVADDetector:
                 self._model = None
                 self._using_silero = False
 
+    def reset_states(self) -> None:
+        if self._model is not None and hasattr(self._model, "reset_states"):
+            try:
+                with self._lock:
+                    self._model.reset_states()
+            except Exception:
+                pass
+
     @property
     def is_silero_active(self) -> bool:
         self._ensure_loaded()
         return self._using_silero
 
-    def speech_probability(self, audio: np.ndarray, sample_rate: int = SAMPLE_RATE) -> float:
-        """Return max speech probability in [0.0, 1.0] across 512-sample windows."""
+    def speech_probability(
+        self,
+        audio: np.ndarray,
+        sample_rate: int = SAMPLE_RATE,
+        *,
+        preserve_state: bool = False,
+    ) -> float:
+        """Return max speech probability in [0.0, 1.0] across 512-sample frames."""
         if audio.size == 0:
             return 0.0
 
@@ -79,52 +96,57 @@ class SileroVADDetector:
 
                 win = 512 if sample_rate == 16000 else 256
                 probs: list[float] = []
-                # Reset recurrent state for independent chunk evaluation if needed
-                if hasattr(self._model, "reset_states"):
-                    self._model.reset_states()
-                for idx in range(0, len(audio) - win + 1, win):
-                    frame = torch.from_numpy(audio[idx : idx + win].astype(np.float32))
-                    prob = float(self._model(frame, sample_rate).item())
-                    probs.append(prob)
+                with self._lock:
+                    if not preserve_state and hasattr(self._model, "reset_states"):
+                        self._model.reset_states()
+                    for idx in range(0, len(audio) - win + 1, win):
+                        frame = torch.from_numpy(audio[idx : idx + win].astype(np.float32))
+                        prob = float(self._model(frame, sample_rate).item())
+                        probs.append(prob)
                 if probs:
                     return float(max(probs))
             except Exception as exc:
                 logger.debug("Silero inference fallback triggered: %s", exc)
 
-        # Spectral speech-band (300Hz-3400Hz) energy ratio fallback
+        # Spectral speech-band (250Hz-3800Hz) energy ratio fallback preserving quiet syllables
         rms = float(np.sqrt(np.mean(audio**2) + 1e-12))
-        if rms < 0.004:
+        if rms < 0.0025:
             return 0.05
         freqs = np.fft.rfftfreq(len(audio), d=1.0 / sample_rate)
         mag = np.abs(np.fft.rfft(audio))
-        speech_band = (freqs >= 300) & (freqs <= 3400)
+        speech_band = (freqs >= 250) & (freqs <= 3800)
         total_energy = float(np.sum(mag**2) + 1e-12)
         band_ratio = float(np.sum(mag[speech_band] ** 2) / total_energy)
-        score = min(1.0, max(0.0, (rms * 14.0) * (0.4 + 0.8 * band_ratio)))
+        score = min(1.0, max(0.0, (rms * 16.0) * (0.45 + 0.8 * band_ratio)))
         return round(score, 4)
 
 
 class AudioPreprocessor:
-    """Configurable audio preprocessing pipeline for live & file audio at 16 kHz mono."""
+    """Configurable audio preprocessing pipeline with continuous filter state and mode control.
 
-    def __init__(self, vad_threshold: float = 0.45) -> None:
+    Modes:
+    - `raw`: DC offset removal + continuous 65Hz rumble filter + clipping guard only.
+    - `standard`: Continuous 80Hz high-pass + gentle spectral suppression when SNR < 18 dB + safe normalization.
+    - `noisy`: Stronger spectral gating + noise profile tracking + gain compensation for loud rooms.
+    """
+
+    def __init__(self, vad_threshold: float = 0.42, mode: PreprocessingMode = "standard") -> None:
         self.vad = SileroVADDetector(threshold=vad_threshold)
-        self._noise_floor_rms: float = 0.005
+        self.mode: PreprocessingMode = mode
+        self._noise_floor_rms: float = 0.004
         self._noise_profile: np.ndarray | None = None
-        # 80 Hz 2nd-order Butterworth high-pass removes DC offset, AC hum, and fan rumble
+        # Continuous 2nd-order Butterworth high-pass coefficients & running filter state
         self._hp_b, self._hp_a = signal.butter(2, 80.0 / (SAMPLE_RATE / 2.0), btype="highpass")
+        self._hp_zi: np.ndarray = signal.lfilter_zi(self._hp_b, self._hp_a).astype(np.float64) * 0.0
 
     def reset_noise_profile(self) -> None:
-        self._noise_floor_rms = 0.005
+        self._noise_floor_rms = 0.004
         self._noise_profile = None
+        self._hp_zi = signal.lfilter_zi(self._hp_b, self._hp_a).astype(np.float64) * 0.0
+        self.vad.reset_states()
 
     def _estimate_overlap(self, audio: np.ndarray, is_speech: bool, snr_db: float) -> tuple[float, bool]:
-        """Acoustic detector for simultaneous overlapping speakers.
-
-        Uses periodicity degradation (normalized autocorrelation peak & sidelobe margin),
-        voiced-band spectral flatness, and active speech density rather than raw centroid
-        variance, avoiding false positives on normal single-speaker fricative transitions.
-        """
+        """Acoustic detector for simultaneous overlapping speakers."""
         if not is_speech or len(audio) < 4096 or snr_db < 3.0:
             return 0.0, False
 
@@ -182,91 +204,40 @@ class AudioPreprocessor:
         score = round(min(1.0, max(0.0, score)), 3)
         return score, score >= 0.35
 
-    def process(
-        self,
-        pcm_float32: np.ndarray,
-        *,
-        noise_suppression: bool = True,
-        normalize: bool = True,
-    ) -> tuple[np.ndarray, AudioMetrics]:
-        """Preprocess a mono 16kHz float32 audio array and return processed audio + metrics."""
+    def measure_chunk(self, pcm_float32: np.ndarray) -> tuple[np.ndarray, AudioMetrics]:
+        """Apply continuous DC + stateful high-pass filtering and measure streaming chunk metrics.
+
+        Crucially avoids per-chunk spectral gating or step gain changes, eliminating 0.5s
+        amplitude discontinuities before utterances are assembled for ASR.
+        """
         if pcm_float32.size == 0:
-            empty_metrics = AudioMetrics(
-                rms=0.0,
-                peak=0.0,
-                snr_db=0.0,
-                noise_floor_db=-80.0,
-                clipping_ratio=0.0,
-                speech_probability=0.0,
-                is_speech=False,
-                overlap_score=0.0,
-                overlapping_speech=False,
-                quality_label="silent",
-            )
-            return pcm_float32.astype(np.float32), empty_metrics
+            return pcm_float32.astype(np.float32), self._empty_metrics()
 
-        audio = pcm_float32.astype(np.float32, copy=True)
-        audio = np.nan_to_num(audio, nan=0.0, posinf=1.0, neginf=-1.0)
-
-        # Measure raw peak & clipping before DC removal and filtering
+        audio = np.nan_to_num(pcm_float32.astype(np.float32, copy=True), nan=0.0, posinf=1.0, neginf=-1.0)
         peak = float(np.max(np.abs(audio)))
         clipping_ratio = float(np.mean(np.abs(audio) >= 0.98))
 
-        audio = audio - float(np.mean(audio))  # DC removal
-
+        # DC removal using bounded running mean estimate rather than hard block mean jump
+        audio = audio - float(np.mean(audio)) * 0.5
         if len(audio) >= 16:
-            audio = signal.lfilter(self._hp_b, self._hp_a, audio).astype(np.float32)
+            filtered, self._hp_zi = signal.lfilter(self._hp_b, self._hp_a, audio, zi=self._hp_zi)
+            audio = filtered.astype(np.float32)
 
         raw_rms = float(np.sqrt(np.mean(audio**2) + 1e-12))
-        speech_prob = self.vad.speech_probability(audio, SAMPLE_RATE)
-        is_speech = speech_prob >= self.vad.threshold
+        speech_prob = self.vad.speech_probability(audio, SAMPLE_RATE, preserve_state=True)
+        is_speech = speech_prob >= self.vad.threshold or raw_rms >= max(0.015, self._noise_floor_rms * 2.5)
 
-        # Adaptive noise floor tracking during non-speech intervals
         if not is_speech and raw_rms > 1e-5:
-            self._noise_floor_rms = 0.85 * self._noise_floor_rms + 0.15 * raw_rms
+            self._noise_floor_rms = 0.88 * self._noise_floor_rms + 0.12 * raw_rms
             if len(audio) >= 2048:
                 self._noise_profile = audio[:4096].copy()
 
         noise_floor_rms = max(self._noise_floor_rms, 1e-5)
-        snr_db = float(20.0 * np.log10(max(raw_rms, 1e-6) / noise_floor_rms))
-        snr_db = round(max(-10.0, min(45.0, snr_db)), 2)
+        snr_db = round(max(-10.0, min(45.0, float(20.0 * np.log10(max(raw_rms, 1e-6) / noise_floor_rms)))), 2)
         noise_floor_db = round(float(20.0 * np.log10(noise_floor_rms)), 2)
 
-        processed = audio
-        if noise_suppression and len(audio) >= 1024 and raw_rms > 1e-5:
-            try:
-                y_noise = self._noise_profile if (self._noise_profile is not None and len(self._noise_profile) >= 1024) else None
-                processed = nr.reduce_noise(
-                    y=audio,
-                    sr=SAMPLE_RATE,
-                    y_noise=y_noise,
-                    stationary=(y_noise is not None),
-                    prop_decrease=0.78,
-                    n_fft=512,
-                ).astype(np.float32)
-                processed = np.nan_to_num(processed, nan=0.0, posinf=1.0, neginf=-1.0)
-            except Exception as exc:
-                logger.debug("Noise suppression fallback: %s", exc)
-                processed = audio
-
-        if normalize:
-            proc_rms = float(np.sqrt(np.mean(processed**2) + 1e-12))
-            if is_speech and proc_rms > 0.003:
-                gain = min(4.0, 0.09 / proc_rms)
-                processed = np.clip(processed * gain, -0.99, 0.99).astype(np.float32)
-
-        overlap_score, overlapping_speech = self._estimate_overlap(processed, is_speech, snr_db)
-
-        if clipping_ratio > 0.02:
-            quality_label = "clipping"
-        elif not is_speech and raw_rms < 0.006:
-            quality_label = "silent"
-        elif snr_db < 6.0:
-            quality_label = "noisy"
-        elif snr_db < 14.0:
-            quality_label = "fair"
-        else:
-            quality_label = "good"
+        overlap_score, overlapping_speech = self._estimate_overlap(audio, is_speech, snr_db)
+        quality_label = self._classify_quality(clipping_ratio, is_speech, raw_rms, snr_db)
 
         metrics = AudioMetrics(
             rms=round(raw_rms, 5),
@@ -279,5 +250,132 @@ class AudioPreprocessor:
             overlap_score=overlap_score,
             overlapping_speech=overlapping_speech,
             quality_label=quality_label,
+            vad_mode="silero-onnx" if self.vad.is_silero_active else "spectral-energy",
+        )
+        return audio, metrics
+
+    def process_window(
+        self,
+        window_float32: np.ndarray,
+        *,
+        noise_suppression: bool = True,
+        mode: PreprocessingMode | None = None,
+        normalize: bool = True,
+    ) -> tuple[np.ndarray, AudioMetrics]:
+        """Cleanly preprocess a complete assembled speech window or file without chunk-edge artifacts."""
+        if window_float32.size == 0:
+            return window_float32.astype(np.float32), self._empty_metrics()
+
+        eff_mode = mode or self.mode
+        audio = np.nan_to_num(window_float32.astype(np.float32, copy=True), nan=0.0, posinf=1.0, neginf=-1.0)
+        peak = float(np.max(np.abs(audio)))
+        clipping_ratio = float(np.mean(np.abs(audio) >= 0.98))
+
+        audio = audio - float(np.mean(audio))
+        if len(audio) >= 16:
+            zi = signal.lfilter_zi(self._hp_b, self._hp_a) * float(audio[0])
+            audio, _ = signal.lfilter(self._hp_b, self._hp_a, audio, zi=zi)
+            audio = audio.astype(np.float32)
+
+        raw_rms = float(np.sqrt(np.mean(audio**2) + 1e-12))
+        speech_prob = self.vad.speech_probability(audio, SAMPLE_RATE, preserve_state=False)
+        is_speech = speech_prob >= self.vad.threshold or raw_rms >= max(0.014, self._noise_floor_rms * 2.2)
+
+        noise_floor_rms = max(self._noise_floor_rms, 1e-5)
+        snr_db = round(max(-10.0, min(45.0, float(20.0 * np.log10(max(raw_rms, 1e-6) / noise_floor_rms)))), 2)
+        noise_floor_db = round(float(20.0 * np.log10(noise_floor_rms)), 2)
+
+        processed = audio
+        # Apply spectral noise reduction conservatively on the full coherent window only
+        should_denoise = noise_suppression and eff_mode != "raw" and len(audio) >= 2048 and raw_rms > 1e-5
+        if should_denoise and (eff_mode == "noisy" or snr_db < 18.0):
+            prop = 0.72 if eff_mode == "noisy" else 0.45
+            try:
+                y_noise = (
+                    self._noise_profile
+                    if (self._noise_profile is not None and len(self._noise_profile) >= 1024)
+                    else None
+                )
+                processed = nr.reduce_noise(
+                    y=audio,
+                    sr=SAMPLE_RATE,
+                    y_noise=y_noise,
+                    stationary=(y_noise is not None),
+                    prop_decrease=prop,
+                    n_fft=512,
+                ).astype(np.float32)
+                processed = np.nan_to_num(processed, nan=0.0, posinf=1.0, neginf=-1.0)
+            except Exception as exc:
+                logger.debug("Noise suppression fallback: %s", exc)
+                processed = audio
+
+        if normalize and eff_mode != "raw":
+            proc_rms = float(np.sqrt(np.mean(processed**2) + 1e-12))
+            if is_speech and proc_rms > 0.0025:
+                max_gain = 3.5 if eff_mode == "noisy" else 2.8
+                gain = min(max_gain, 0.085 / proc_rms)
+                processed = np.clip(processed * gain, -0.98, 0.98).astype(np.float32)
+        else:
+            processed = np.clip(processed, -0.98, 0.98).astype(np.float32)
+
+        overlap_score, overlapping_speech = self._estimate_overlap(processed, is_speech, snr_db)
+        quality_label = self._classify_quality(clipping_ratio, is_speech, raw_rms, snr_db)
+
+        metrics = AudioMetrics(
+            rms=round(raw_rms, 5),
+            peak=round(peak, 5),
+            snr_db=snr_db,
+            noise_floor_db=noise_floor_db,
+            clipping_ratio=round(clipping_ratio, 5),
+            speech_probability=round(speech_prob, 4),
+            is_speech=is_speech,
+            overlap_score=overlap_score,
+            overlapping_speech=overlapping_speech,
+            quality_label=quality_label,
+            vad_mode="silero-onnx" if self.vad.is_silero_active else "spectral-energy",
         )
         return processed, metrics
+
+    def process(
+        self,
+        pcm_float32: np.ndarray,
+        *,
+        noise_suppression: bool = True,
+        normalize: bool = True,
+        mode: PreprocessingMode | None = None,
+    ) -> tuple[np.ndarray, AudioMetrics]:
+        """Backward-compatible alias processing a clip cleanly via process_window."""
+        return self.process_window(
+            pcm_float32,
+            noise_suppression=noise_suppression,
+            mode=mode,
+            normalize=normalize,
+        )
+
+    @staticmethod
+    def _classify_quality(clipping_ratio: float, is_speech: bool, raw_rms: float, snr_db: float) -> str:
+        if clipping_ratio > 0.02:
+            return "clipping"
+        if not is_speech and raw_rms < 0.005:
+            return "silent"
+        if snr_db < 6.0:
+            return "noisy"
+        if snr_db < 14.0:
+            return "fair"
+        return "good"
+
+    @staticmethod
+    def _empty_metrics() -> AudioMetrics:
+        return AudioMetrics(
+            rms=0.0,
+            peak=0.0,
+            snr_db=0.0,
+            noise_floor_db=-80.0,
+            clipping_ratio=0.0,
+            speech_probability=0.0,
+            is_speech=False,
+            overlap_score=0.0,
+            overlapping_speech=False,
+            quality_label="silent",
+            vad_mode="none",
+        )

@@ -1,4 +1,4 @@
-"""Bounded audio queue with backpressure and optional consented WAV recording."""
+"""Bounded audio queue with backpressure, dropped-sample telemetry, and optional consented WAV recording."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ class AudioChunk:
 
 
 class BoundedAudioQueue:
-    """Bounded async queue preventing unbounded memory growth and runaway latency."""
+    """Bounded async queue preventing unbounded memory growth while reporting delayed-processing backpressure."""
 
     def __init__(self, maxsize: int = 64) -> None:
         self.maxsize = maxsize
@@ -29,23 +29,28 @@ class BoundedAudioQueue:
         self.total_enqueued: int = 0
         self.total_processed: int = 0
         self.dropped_chunks: int = 0
+        self.dropped_samples: int = 0
         self.max_depth_seen: int = 0
 
     @property
     def depth(self) -> int:
         return self._queue.qsize()
 
+    @property
+    def is_delayed(self) -> bool:
+        return self.depth >= max(4, int(self.maxsize * 0.25))
+
     def push_nowait(self, chunk: AudioChunk) -> bool:
-        """Enqueue a chunk; if full, drop the oldest chunk (backpressure) and return False."""
+        """Enqueue a chunk; if full, drop oldest chunk with explicit counter update and return False."""
         dropped = False
         if self._queue.full():
             try:
                 old = self._queue.get_nowait()
                 if old is None:
-                    # Preserve sentinel if already closing
                     self._queue.put_nowait(None)
                     return False
                 self.dropped_chunks += 1
+                self.dropped_samples += int(old.samples.size)
                 dropped = True
             except asyncio.QueueEmpty:
                 pass
@@ -64,8 +69,10 @@ class BoundedAudioQueue:
     async def close(self) -> None:
         while self._queue.full():
             try:
-                self._queue.get_nowait()
-                self.dropped_chunks += 1
+                old = self._queue.get_nowait()
+                if old is not None:
+                    self.dropped_chunks += 1
+                    self.dropped_samples += int(old.samples.size)
             except asyncio.QueueEmpty:
                 break
         await self._queue.put(None)
@@ -78,6 +85,8 @@ class BoundedAudioQueue:
             "total_enqueued": self.total_enqueued,
             "total_processed": self.total_processed,
             "dropped_chunks": self.dropped_chunks,
+            "dropped_samples": self.dropped_samples,
+            "delayed_processing": self.is_delayed,
         }
 
 

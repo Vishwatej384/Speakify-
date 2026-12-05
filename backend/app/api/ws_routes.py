@@ -408,7 +408,17 @@ async def live_transcribe_ws(websocket: WebSocket, session_id: str) -> None:
                     received_monotonic=time.monotonic(),
                 )
                 timeline_sec += dur
-                audio_queue.push_nowait(chunk)
+                pushed = audio_queue.push_nowait(chunk)
+                if not pushed or audio_queue.is_delayed:
+                    await send_safe(
+                        {
+                            "type": "status",
+                            "status": "delayed_processing",
+                            "queue_depth": audio_queue.depth,
+                            "dropped_chunks": audio_queue.dropped_chunks,
+                            "dropped_samples": audio_queue.dropped_samples,
+                        }
+                    )
 
             elif "text" in msg and msg["text"] is not None:
                 try:
@@ -450,6 +460,9 @@ async def live_transcribe_ws(websocket: WebSocket, session_id: str) -> None:
                     if "noise_suppression" in cmd:
                         adaptive.noise_suppression = bool(cmd["noise_suppression"])
                         session_cfg["noise_suppression"] = bool(cmd["noise_suppression"])
+                    if cmd.get("preprocess_mode") in ("raw", "standard", "noisy"):
+                        adaptive.set_preprocess_mode(cmd["preprocess_mode"])
+                        session_cfg["preprocess_mode"] = cmd["preprocess_mode"]
                     if "translation_target" in cmd:
                         session_cfg["translation_target"] = cmd["translation_target"] or None
                     if "diarization_enabled" in cmd:

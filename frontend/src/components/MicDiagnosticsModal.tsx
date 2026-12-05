@@ -1,6 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Mic, Play, Square, Volume2, X } from 'lucide-react'
-import { getStoredToken } from '@/services/api'
+import { AlertTriangle, CheckCircle2, Layers, Mic, Play, Square, Volume2, X } from 'lucide-react'
+import { getApiBaseUrl, getStoredToken } from '@/services/api'
+import {
+  ContinuousResampler,
+  TARGET_SAMPLE_RATE,
+  encodeWavBuffer,
+} from '@/utils/audioResampler'
 
 interface Props {
   open: boolean
@@ -11,45 +16,25 @@ interface Props {
     expectedLanguages: string[]
     primaryLanguage: string
     noiseSuppression: boolean
+    preprocessMode?: 'raw' | 'standard' | 'noisy'
   }
   onClose: () => void
 }
 
-function encodeWav16k(samples: Float32Array, sampleRate: number): Blob {
-  // Downsample to 16kHz PCM16 WAV cleanly in-browser
-  const ratio = sampleRate / 16000
-  const outLen = Math.max(1, Math.round(samples.length / ratio))
-  const pcm16 = new Int16Array(outLen)
-  for (let i = 0; i < outLen; i++) {
-    const idx = Math.min(samples.length - 1, Math.round(i * ratio))
-    const s = Math.max(-1, Math.min(1, samples[idx]))
-    pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7fff
-  }
-
-  const buf = new ArrayBuffer(44 + pcm16.length * 2)
-  const view = new DataView(buf)
-  const writeStr = (off: number, s: string) => {
-    for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i))
-  }
-  writeStr(0, 'RIFF')
-  view.setUint32(4, 36 + pcm16.length * 2, true)
-  writeStr(8, 'WAVE')
-  writeStr(12, 'fmt ')
-  view.setUint32(16, 16, true)
-  view.setUint16(20, 1, true)
-  view.setUint16(22, 1, true)
-  view.setUint32(24, 16000, true)
-  view.setUint32(28, 32000, true)
-  view.setUint16(32, 2, true)
-  view.setUint16(34, 16, true)
-  writeStr(36, 'data')
-  view.setUint32(40, pcm16.length * 2, true)
-  let offset = 44
-  for (let i = 0; i < pcm16.length; i++) {
-    view.setInt16(offset, pcm16[i], true)
-    offset += 2
-  }
-  return new Blob([buf], { type: 'audio/wav' })
+interface StageReport {
+  stage: string
+  sample_rate: number
+  sample_count: number
+  duration_sec: number
+  rms_dbfs: number
+  peak_dbfs: number
+  clipping_ratio: number
+  snr_db?: number
+  quality_label?: string
+  is_speech?: boolean
+  wav_base64?: string
+  asr_text?: string
+  asr_confidence?: number
 }
 
 export const MicDiagnosticsModal: React.FC<Props> = ({
@@ -60,6 +45,7 @@ export const MicDiagnosticsModal: React.FC<Props> = ({
 }) => {
   const [status, setStatus] = useState<'idle' | 'monitoring' | 'error'>('idle')
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [hwRate, setHwRate] = useState(48000)
   const [rmsDbfs, setRmsDbfs] = useState(-60)
   const [signalPct, setSignalPct] = useState(0)
   const [noiseFloorDbfs, setNoiseFloorDbfs] = useState(-55)
@@ -67,28 +53,46 @@ export const MicDiagnosticsModal: React.FC<Props> = ({
   const [clipping, setClipping] = useState(false)
   const [voiceActive, setVoiceActive] = useState(false)
   const [recordingClip, setRecordingClip] = useState(false)
-  const [clipUrl, setClipUrl] = useState<string | null>(null)
-  const [clipBlob, setClipBlob] = useState<Blob | null>(null)
+  const [origClipUrl, setOrigClipUrl] = useState<string | null>(null)
+  const [origBlob, setOrigBlob] = useState<Blob | null>(null)
+  const [resampledUrl, setResampledUrl] = useState<string | null>(null)
+  const [resampledBlob, setResampledBlob] = useState<Blob | null>(null)
+  const [diagMode, setDiagMode] = useState<'raw' | 'standard' | 'noisy'>(
+    languageConfig.preprocessMode || 'standard'
+  )
   const [verifying, setVerifying] = useState(false)
-  const [serverResult, setServerResult] = useState<{
-    diagnostics: { snr_db: number; rms_dbfs: number; warnings: string[]; quality_label: string }
-    transcription: { text: string; language: string; confidence: number; unexpected_script: boolean }
+  const [stageResult, setStageResult] = useState<{
+    stages: StageReport[]
+    asr_comparison: {
+      raw_text: string
+      raw_confidence: number
+      preprocessed_text: string
+      preprocessed_confidence: number
+      language: string
+      unexpected_script: boolean
+    }
   } | null>(null)
 
   const ctxRef = useRef<AudioContext | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const procRef = useRef<ScriptProcessorNode | null>(null)
+  const sinkGainRef = useRef<GainNode | null>(null)
   const noiseFloorRmsRef = useRef(0.004)
-  const recSamplesRef = useRef<Float32Array[]>([])
+  const recRawChunksRef = useRef<Float32Array[]>([])
+  const rec16kChunksRef = useRef<Float32Array[]>([])
+  const resamplerRef = useRef<ContinuousResampler | null>(null)
   const recordingFlagRef = useRef(false)
 
   const cleanup = () => {
     procRef.current?.disconnect()
     procRef.current = null
-    void ctxRef.current?.close()
+    sinkGainRef.current?.disconnect()
+    sinkGainRef.current = null
+    void ctxRef.current?.close().catch(() => {})
     ctxRef.current = null
     streamRef.current?.getTracks().forEach((t) => t.stop())
     streamRef.current = null
+    resamplerRef.current = null
     setStatus('idle')
   }
 
@@ -103,17 +107,30 @@ export const MicDiagnosticsModal: React.FC<Props> = ({
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           deviceId: selectedDeviceId ? { exact: selectedDeviceId } : undefined,
-          echoCancellation: true,
+          echoCancellation: false,
           noiseSuppression: false,
           autoGainControl: false,
           channelCount: 1,
         },
       })
       streamRef.current = stream
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
       const ctx = new AudioCtx()
+      if (ctx.state === 'suspended') {
+        await ctx.resume()
+      }
       ctxRef.current = ctx
+      setHwRate(ctx.sampleRate)
+      resamplerRef.current = new ContinuousResampler(ctx.sampleRate, TARGET_SAMPLE_RATE)
+
       const src = ctx.createMediaStreamSource(stream)
+      const sinkGain = ctx.createGain()
+      sinkGain.gain.value = 0
+      sinkGain.connect(ctx.destination)
+      sinkGainRef.current = sinkGain
+
       const proc = ctx.createScriptProcessor(2048, 1, 1)
       procRef.current = proc
 
@@ -129,7 +146,7 @@ export const MicDiagnosticsModal: React.FC<Props> = ({
         }
         const rms = Math.sqrt(sumSq / data.length)
         const db = Math.max(-75, Math.min(0, 20 * Math.log10(Math.max(rms, 1e-6))))
-        const active = rms > Math.max(0.014, noiseFloorRmsRef.current * 2.2)
+        const active = rms > Math.max(0.012, noiseFloorRmsRef.current * 2.2)
 
         if (!active && rms > 1e-5) {
           noiseFloorRmsRef.current = 0.9 * noiseFloorRmsRef.current + 0.1 * rms
@@ -144,13 +161,14 @@ export const MicDiagnosticsModal: React.FC<Props> = ({
         setClipping(peak >= 0.98)
         setVoiceActive(active)
 
-        if (recordingFlagRef.current) {
-          recSamplesRef.current.push(new Float32Array(data))
+        if (recordingFlagRef.current && resamplerRef.current) {
+          recRawChunksRef.current.push(new Float32Array(data))
+          rec16kChunksRef.current.push(resamplerRef.current.process(data))
         }
       }
 
       src.connect(proc)
-      proc.connect(ctx.destination)
+      proc.connect(sinkGain)
       setStatus('monitoring')
     } catch (err) {
       setStatus('error')
@@ -171,60 +189,85 @@ export const MicDiagnosticsModal: React.FC<Props> = ({
 
   const liveWarnings: string[] = []
   if (status === 'monitoring') {
-    if (clipping) liveWarnings.push('Microphone input is clipping. Lower gain or step back.')
-    if (!voiceActive && rmsDbfs < -48) liveWarnings.push('No speech detected.')
+    if (clipping) liveWarnings.push('Audio is clipping. Lower microphone gain or move back.')
+    if (!voiceActive && rmsDbfs < -48) liveWarnings.push('No speech detected. Check mute switch or selected mic.')
     else if (voiceActive && rmsDbfs < -38)
-      liveWarnings.push('Your microphone input is too quiet. Move closer to the microphone.')
+      liveWarnings.push('Microphone input is too quiet. Move closer to the microphone.')
     if (noiseFloorDbfs > -32) liveWarnings.push('Excessive background noise detected.')
   }
 
   const startTestClip = () => {
-    recSamplesRef.current = []
+    recRawChunksRef.current = []
+    rec16kChunksRef.current = []
+    resamplerRef.current?.reset()
     recordingFlagRef.current = true
     setRecordingClip(true)
-    setServerResult(null)
+    setStageResult(null)
+
     window.setTimeout(() => {
       recordingFlagRef.current = false
       setRecordingClip(false)
-      const chunks = recSamplesRef.current
-      const total = chunks.reduce((acc, c) => acc + c.length, 0)
-      const merged = new Float32Array(total)
-      let off = 0
-      for (const c of chunks) {
-        merged.set(c, off)
-        off += c.length
+      if (resamplerRef.current) {
+        const tail = resamplerRef.current.flush()
+        if (tail.length > 0) rec16kChunksRef.current.push(tail)
       }
+
+      const mergeChunks = (arr: Float32Array[]) => {
+        const total = arr.reduce((acc, c) => acc + c.length, 0)
+        const out = new Float32Array(total)
+        let off = 0
+        for (const c of arr) {
+          out.set(c, off)
+          off += c.length
+        }
+        return out
+      }
+
+      const rawMerged = mergeChunks(recRawChunksRef.current)
+      const resMerged = mergeChunks(rec16kChunksRef.current)
       const sr = ctxRef.current?.sampleRate || 48000
-      const blob = encodeWav16k(merged, sr)
-      setClipBlob(blob)
-      setClipUrl((prev) => {
+
+      const origW = new Blob([encodeWavBuffer(rawMerged, sr)], { type: 'audio/wav' })
+      const resW = new Blob([encodeWavBuffer(resMerged, TARGET_SAMPLE_RATE)], { type: 'audio/wav' })
+      setOrigBlob(origW)
+      setResampledBlob(resW)
+      setOrigClipUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev)
-        return URL.createObjectURL(blob)
+        return URL.createObjectURL(origW)
+      })
+      setResampledUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev)
+        return URL.createObjectURL(resW)
       })
     }, 4000)
   }
 
-  const verifyClip = async () => {
-    if (!clipBlob) return
+  const runStageInspection = async () => {
+    if (!resampledBlob) return
     setVerifying(true)
+    setErrorMsg(null)
     try {
       const form = new FormData()
-      form.append('file', clipBlob, 'mic_test.wav')
+      form.append('file', resampledBlob, 'browser_16k.wav')
+      if (origBlob) form.append('original_file', origBlob, 'browser_orig.wav')
       form.append('language', languageConfig.language)
       form.append('constraint_mode', languageConfig.constraintMode)
       form.append('expected_languages', JSON.stringify(languageConfig.expectedLanguages))
       form.append('primary_language', languageConfig.primaryLanguage)
       form.append('noise_suppression', String(languageConfig.noiseSuppression))
+      form.append('preprocess_mode', diagMode)
+      form.append('include_audio_previews', 'true')
 
-      const res = await fetch('/api/audio/test-transcribe', {
+      const token = getStoredToken()
+      const res = await fetch(`${getApiBaseUrl()}/api/audio/diagnose-stages`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${getStoredToken()}` },
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
         body: form,
       })
-      if (!res.ok) throw new Error(`Verification failed (${res.status})`)
-      setServerResult(await res.json())
+      if (!res.ok) throw new Error(`Stage diagnostics failed (${res.status})`)
+      setStageResult(await res.json())
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Test transcription failed')
+      setErrorMsg(err instanceof Error ? err.message : 'Diagnostics failed')
     } finally {
       setVerifying(false)
     }
@@ -237,13 +280,18 @@ export const MicDiagnosticsModal: React.FC<Props> = ({
       aria-labelledby="mic-diag-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
     >
-      <div className="max-w-xl w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 shadow-2xl space-y-4">
+      <div className="max-w-2xl w-full max-h-[90vh] overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 shadow-2xl space-y-4">
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
           <div className="flex items-center gap-2">
             <Mic className="h-5 w-5 text-cyan-400" />
-            <h2 id="mic-diag-title" className="text-lg font-bold">
-              Microphone & Audio Quality Diagnostics
-            </h2>
+            <div>
+              <h2 id="mic-diag-title" className="text-base font-bold">
+                Microphone &amp; 5-Stage Audio Pipeline Diagnostics
+              </h2>
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                Temporary in-memory inspection only — recordings are never uploaded or saved automatically.
+              </p>
+            </div>
           </div>
           <button
             type="button"
@@ -261,19 +309,20 @@ export const MicDiagnosticsModal: React.FC<Props> = ({
           </div>
         )}
 
-        {/* Genuine Live Measurements */}
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-3">
             <p className="text-[var(--text-secondary)]">Input Level</p>
             <p className="text-lg font-bold font-mono mt-0.5">{rmsDbfs} dBFS</p>
           </div>
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-3">
-            <p className="text-[var(--text-secondary)]">Noise Floor</p>
-            <p className="text-lg font-bold font-mono mt-0.5">{noiseFloorDbfs} dBFS</p>
+            <p className="text-[var(--text-secondary)]">Noise Floor / SNR</p>
+            <p className="text-lg font-bold font-mono mt-0.5">{snrDb} dB</p>
           </div>
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-3">
-            <p className="text-[var(--text-secondary)]">Est. SNR</p>
-            <p className="text-lg font-bold font-mono mt-0.5">{snrDb} dB</p>
+            <p className="text-[var(--text-secondary)]">Hardware AudioContext</p>
+            <p className="text-sm font-bold font-mono mt-1 text-cyan-400">
+              {hwRate} Hz → 16000 Hz
+            </p>
           </div>
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-3">
             <p className="text-[var(--text-secondary)]">Voice Activity</p>
@@ -288,16 +337,23 @@ export const MicDiagnosticsModal: React.FC<Props> = ({
             </p>
           </div>
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-3">
-            <p className="text-[var(--text-secondary)]">Mic Connection</p>
-            <p className="text-sm font-semibold mt-1 text-cyan-400 uppercase">{status}</p>
+            <p className="text-[var(--text-secondary)]">Preprocessing Mode</p>
+            <select
+              value={diagMode}
+              onChange={(e) => setDiagMode(e.target.value as typeof diagMode)}
+              className="mt-1 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-xs"
+            >
+              <option value="raw">Raw (Minimal)</option>
+              <option value="standard">Standard</option>
+              <option value="noisy">Noisy Env</option>
+            </select>
           </div>
         </div>
 
-        {/* Signal Strength Meter */}
         <div className="space-y-1">
           <div className="flex justify-between text-[11px] text-[var(--text-secondary)]">
             <span className="inline-flex items-center gap-1">
-              <Volume2 className="h-3.5 w-3.5" /> Signal Strength
+              <Volume2 className="h-3.5 w-3.5" /> Live Signal Strength
             </span>
             <span className="font-mono">{signalPct}%</span>
           </div>
@@ -311,7 +367,6 @@ export const MicDiagnosticsModal: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Actionable Warnings */}
         {liveWarnings.length > 0 && (
           <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-1 text-xs text-amber-300">
             {liveWarnings.map((w) => (
@@ -322,10 +377,12 @@ export const MicDiagnosticsModal: React.FC<Props> = ({
           </div>
         )}
 
-        {/* 4s Test Clip Record, Local Playback & ASR Verification */}
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-4 space-y-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold">Local Test Clip & Transcription Check (4s)</span>
+            <span className="font-semibold flex items-center gap-1.5">
+              <Layers className="h-4 w-4 text-violet-400" />
+              Consented 4s Multi-Stage Recording &amp; Playback
+            </span>
             <button
               type="button"
               disabled={status !== 'monitoring' || recordingClip}
@@ -333,42 +390,71 @@ export const MicDiagnosticsModal: React.FC<Props> = ({
               className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-3 py-1.5 font-semibold text-white"
             >
               {recordingClip ? <Square className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-              {recordingClip ? 'Recording 4s...' : 'Record 4s Test Clip'}
+              {recordingClip ? 'Recording 4s...' : 'Capture 4s Diagnostic Clip'}
             </button>
           </div>
 
-          {clipUrl && (
+          {origClipUrl && resampledUrl && (
             <div className="space-y-2 pt-1">
-              <audio controls src={clipUrl} className="w-full h-8" />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="rounded border border-[var(--border-subtle)] p-2">
+                  <div className="text-[11px] font-medium mb-1">1. Browser Original ({hwRate} Hz)</div>
+                  <audio controls src={origClipUrl} className="w-full h-8" />
+                </div>
+                <div className="rounded border border-[var(--border-subtle)] p-2">
+                  <div className="text-[11px] font-medium mb-1">2. Browser Resampled (16 kHz LE)</div>
+                  <audio controls src={resampledUrl} className="w-full h-8" />
+                </div>
+              </div>
               <button
                 type="button"
                 disabled={verifying}
-                onClick={() => void verifyClip()}
+                onClick={() => void runStageInspection()}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 px-3 py-1.5 font-semibold text-white"
               >
                 <Play className="h-3.5 w-3.5" />
-                {verifying ? 'Transcribing Clip...' : 'Verify Server Transcription'}
+                {verifying ? 'Analyzing 5 Pipeline Stages...' : 'Inspect Backend Stages & Compare ASR'}
               </button>
             </div>
           )}
 
-          {serverResult && (
-            <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3 space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-mono">
-                <span className="text-emerald-400 inline-flex items-center gap-1">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Lang: {serverResult.transcription.language} ·{' '}
-                  {Math.round(serverResult.transcription.confidence * 100)}% conf
-                </span>
-                <span>Server SNR: {serverResult.diagnostics.snr_db} dB ({serverResult.diagnostics.quality_label})</span>
+          {stageResult && (
+            <div className="space-y-3 pt-2 border-t border-[var(--border-subtle)]">
+              <div className="space-y-1.5">
+                {stageResult.stages.map((st) => (
+                  <div
+                    key={st.stage}
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 space-y-1"
+                  >
+                    <div className="flex flex-wrap justify-between font-mono text-[11px]">
+                      <span className="font-semibold text-cyan-300">{st.stage}</span>
+                      <span>
+                        {st.sample_rate}Hz · {st.sample_count} samples ({st.duration_sec}s) · {st.rms_dbfs} dBFS
+                        {st.snr_db != null ? ` · SNR ${st.snr_db}dB` : ''}
+                      </span>
+                    </div>
+                    {st.wav_base64 && (
+                      <audio controls src={`data:audio/wav;base64,${st.wav_base64}`} className="w-full h-7" />
+                    )}
+                  </div>
+                ))}
               </div>
-              <p className="text-sm font-medium">
-                {serverResult.transcription.text || '(No speech detected / filtered as silence)'}
-              </p>
-              {serverResult.transcription.unexpected_script && (
-                <p className="text-rose-400 text-[11px]">
-                  Unexpected script flagged on test clip — verify primary language constraint.
-                </p>
-              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                  <div className="text-[11px] font-mono text-[var(--text-secondary)]">
+                    Raw Audio ASR ({Math.round(stageResult.asr_comparison.raw_confidence * 100)}%)
+                  </div>
+                  <p className="mt-1 font-medium">{stageResult.asr_comparison.raw_text || '(No speech)'}</p>
+                </div>
+                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-2.5">
+                  <div className="text-[11px] font-mono text-emerald-400 inline-flex items-center gap-1">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Preprocessed ({diagMode}) ASR ({Math.round(stageResult.asr_comparison.preprocessed_confidence * 100)}%)
+                  </div>
+                  <p className="mt-1 font-medium">{stageResult.asr_comparison.preprocessed_text || '(No speech)'}</p>
+                </div>
+              </div>
             </div>
           )}
         </div>

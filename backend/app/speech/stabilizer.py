@@ -111,7 +111,7 @@ class TranscriptStabilizer:
             if k >= 2:
                 tail_str = " ".join(_normalize_for_compare(tail))
                 head_str = " ".join(_normalize_for_compare(head))
-                if tail_str == head_str or fuzz.ratio(tail_str, head_str) >= 85.0:
+                if tail_str == head_str or (len(tail_str) >= 8 and fuzz.ratio(tail_str, head_str) >= 90.0):
                     best_k = k
                     break
 

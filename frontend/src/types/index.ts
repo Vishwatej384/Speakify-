@@ -6,7 +6,7 @@ export interface User {
   role: string;
   preferred_language: string;
   preferred_theme: 'dark' | 'light' | 'high-contrast';
-  default_mode: 'fast' | 'balanced' | 'precision' | 'adaptive' | 'accuracy' | 'fixed';
+  default_mode: 'fast' | 'balanced' | 'precision' | 'high_accuracy_recording' | 'adaptive' | 'accuracy' | 'fixed';
   created_at: string;
 }
 
@@ -65,7 +65,7 @@ export interface SpeechSession {
   template_id?: string | null;
   source_type: 'live_mic' | 'file_upload' | 'demo';
   status: 'idle' | 'live' | 'paused' | 'completed' | 'failed';
-  inference_mode: 'fast' | 'balanced' | 'precision' | 'adaptive' | 'accuracy' | 'fixed';
+  inference_mode: 'fast' | 'balanced' | 'precision' | 'high_accuracy_recording' | 'adaptive' | 'accuracy' | 'fixed';
   language_mode: string;
   language_constraint_mode?: 'single' | 'constrained_multi' | 'unrestricted';
   expected_languages?: string[];
@@ -142,6 +142,7 @@ export interface AudioMetrics {
 
 export interface EngineTelemetry {
   mode: string;
+  preprocess_mode?: string;
   target_window_sec: number;
   current_buffer_sec: number;
   queue_depth: number;
@@ -152,10 +153,12 @@ export interface EngineTelemetry {
   last_inference_ms: number;
   last_e2e_latency_ms?: number;
   last_confidence: number;
+  last_rtf?: number;
   reprocess_count: number;
   partial_count: number;
   final_count: number;
   hallucinations_filtered?: number;
+  delayed_processing?: boolean;
   active_language?: string;
   strategy_reason: string;
 }
