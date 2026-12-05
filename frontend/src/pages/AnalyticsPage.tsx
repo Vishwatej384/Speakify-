@@ -164,7 +164,9 @@ export const AnalyticsPage: React.FC = () => {
             {hw ? `${hw.speech_engine.backend} (${hw.speech_engine.model})` : '—'}
           </p>
           <p className="text-xs text-[var(--text-secondary)] font-mono mt-0.5">
-            {hw ? `CPU ${hw.runtime.cpu_percent}% · ${hw.runtime.process_rss_mb} MB` : ''}
+            {hw
+              ? `${hw.hardware.os_name} · ${hw.hardware.gpu_vendor || 'CPU'} · ${hw.runtime.process_rss_mb} MB`
+              : ''}
           </p>
         </div>
       </div>

@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react'
-import { Download, Lock, Shield, Trash2, User as UserIcon } from 'lucide-react'
+import { Cpu, Download, Lock, Shield, Trash2, User as UserIcon } from 'lucide-react'
 import { apiRequest, getStoredToken } from '@/services/api'
 import { useAuth } from '@/stores/AuthContext'
 import { useToast } from '@/components/Toast'
+import type { HardwareProfile } from '@/types'
 
 export const SettingsPage: React.FC = () => {
   const { user, refreshUser, theme, setTheme, reducedMotion, setReducedMotion, largeText, setLargeText } = useAuth()
@@ -18,6 +19,16 @@ export const SettingsPage: React.FC = () => {
   const [offlineOnly, setOfflineOnly] = useState(true)
   const [recDefault, setRecDefault] = useState(false)
   const [retentionDays, setRetentionDays] = useState(30)
+  const [hwInfo, setHwInfo] = useState<{
+    hardware: HardwareProfile
+    speech_engine: { backend: string; model: string; compute_type: string }
+    recommendation?: { recommended_model: string; tradeoff_summary: string }
+  } | null>(null)
+  const [calResult, setCalResult] = useState<{
+    calibration: { inference_ms: number; measured_rtf: number; backend_used: string; model_used: string }
+    recommendation: { recommended_model: string; recommended_mode: string; tradeoff_summary: string }
+  } | null>(null)
+  const [calibrating, setCalibrating] = useState(false)
 
   useEffect(() => {
     void apiRequest<{
@@ -31,7 +42,25 @@ export const SettingsPage: React.FC = () => {
     }).catch(() => {
       // keep safe defaults when offline
     })
+    void apiRequest<NonNullable<typeof hwInfo>>('/api/system/hardware')
+      .then(setHwInfo)
+      .catch(() => {})
   }, [])
+
+  const runCalibration = async () => {
+    setCalibrating(true)
+    try {
+      const res = await apiRequest<NonNullable<typeof calResult>>('/api/system/calibrate', {
+        method: 'POST',
+      })
+      setCalResult(res)
+      notify(`Hardware calibration done (${res.calibration.measured_rtf}x RTF)`, 'success')
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Calibration failed', 'error')
+    } finally {
+      setCalibrating(false)
+    }
+  }
 
   const saveProfile = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -161,6 +190,7 @@ export const SettingsPage: React.FC = () => {
               <option value="balanced">Balanced (Hybrid Adaptive)</option>
               <option value="fast">Fast (Low Latency)</option>
               <option value="precision">Precision (High Accuracy)</option>
+              <option value="high_accuracy_recording">High Accuracy Recording</option>
               <option value="fixed">Fixed 2.0s Baseline</option>
             </select>
           </div>
@@ -308,6 +338,41 @@ export const SettingsPage: React.FC = () => {
           </button>
         </div>
       </section>
+
+      {/* Active Hardware & Inference Engine */}
+      {hwInfo && (
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Cpu className="h-5 w-5 text-violet-400" />
+              <h2 className="font-semibold text-base">Active Hardware &amp; Speech Backend</h2>
+            </div>
+            <button
+              type="button"
+              disabled={calibrating}
+              onClick={() => void runCalibration()}
+              className="rounded-xl border border-violet-500/40 bg-violet-500/10 hover:bg-violet-500/20 px-3 py-1.5 font-semibold text-violet-300"
+            >
+              {calibrating ? 'Calibrating...' : 'Run Host Calibration'}
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px] rounded-xl bg-[var(--bg-app)] p-3 border border-[var(--border-subtle)]">
+            <div>OS / CPU: {hwInfo.hardware.os_name} · {hwInfo.hardware.cpu_brand}</div>
+            <div>GPU: {hwInfo.hardware.gpu_vendor || 'CPU'} ({hwInfo.hardware.gpu_name || 'Standard'})</div>
+            <div>Active Engine: {hwInfo.speech_engine.backend} ({hwInfo.speech_engine.model}, {hwInfo.speech_engine.compute_type})</div>
+            <div>Available Backends: {(hwInfo.hardware.available_backends || []).join(', ')}</div>
+          </div>
+          {hwInfo.recommendation && (
+            <p className="text-[var(--text-secondary)]">{hwInfo.recommendation.tradeoff_summary}</p>
+          )}
+          {calResult && (
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 font-mono text-[11px]">
+              Measured RTF: {calResult.calibration.measured_rtf}x ({calResult.calibration.inference_ms}ms for 1.5s) ·{' '}
+              Recommended Mode: {calResult.recommendation.recommended_mode} · Model: {calResult.recommendation.recommended_model}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   )
 }

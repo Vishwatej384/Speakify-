@@ -25,6 +25,12 @@ from app.database.engine import get_db
 from app.database.models import BenchmarkRun, SpeechSession, TranscriptSegment, User, VocabularyTerm
 from app.services.auth import get_current_user
 from app.services.security import rate_limit_expensive
+from app.speech.backends import INDIC_ASR_CATALOG
+from app.speech.model_recommender import (
+    MODEL_SPECS,
+    recommend_model_configuration,
+    run_short_hardware_calibration,
+)
 from app.speech.transcriber import get_shared_whisper_engine
 
 router = APIRouter(prefix="/api", tags=["analytics"])
@@ -89,6 +95,7 @@ def _synthesize_test_speech_wav(text: str, add_noise_snr_db: float | None = None
 async def get_hardware_info() -> dict:
     hw = detect_hardware()
     engine = get_shared_whisper_engine()
+    recommendation = recommend_model_configuration(hw)
     return {
         "hardware": hw.to_dict(),
         "speech_engine": {
@@ -98,12 +105,38 @@ async def get_hardware_info() -> dict:
             "loaded": engine.is_loaded,
             "last_error": engine.last_error,
         },
+        "recommendation": recommendation,
+        "model_catalog": MODEL_SPECS,
+        "indic_research_catalog": INDIC_ASR_CATALOG,
         "runtime": {
             "cpu_percent": psutil.cpu_percent(interval=None),
             "memory_percent": psutil.virtual_memory().percent,
             "process_rss_mb": round(psutil.Process().memory_info().rss / (1024**2), 2),
         },
     }
+
+
+@router.post("/system/calibrate", dependencies=[Depends(rate_limit_expensive)])
+async def calibrate_system_hardware(
+    languages: list[str] | None = None,
+    desired_mode: str = "balanced",
+    override_model: str | None = None,
+    current_user: User = Depends(get_current_user),  # noqa: ARG001
+) -> dict:
+    """Execute a genuine short calibration pass on host hardware and recommend ASR settings."""
+    import asyncio
+
+    hw = detect_hardware()
+    engine = get_shared_whisper_engine()
+    calibration = await asyncio.to_thread(run_short_hardware_calibration, engine)
+    recommendation = recommend_model_configuration(
+        hw,
+        expected_languages=languages or ["en"],
+        desired_mode=desired_mode,
+        measured_rtf=calibration["measured_rtf"],
+        override_model=override_model,
+    )
+    return {"calibration": calibration, "recommendation": recommendation}
 
 
 @router.get("/analytics/overview")

@@ -200,14 +200,25 @@ export interface HardwareProfile {
   os_version: string;
   architecture: string;
   cpu_brand: string;
+  cpu_vendor?: string;
   cpu_cores_physical: number;
   cpu_cores_logical: number;
   ram_total_gb: number;
+  ram_available_gb?: number;
+  free_disk_gb?: number;
   is_apple_silicon: boolean;
+  gpu_vendor?: string;
+  gpu_name?: string;
+  gpu_vram_gb?: number;
   mlx_available: boolean;
   cuda_available: boolean;
+  whisper_cpp_available?: boolean;
+  acceleration_verified?: boolean;
+  available_backends?: string[];
+  installed_models?: string[];
   recommended_backend: string;
   recommended_model: string;
   recommended_compute_type: string;
   ollama_installed: boolean;
+  notes?: string[];
 }

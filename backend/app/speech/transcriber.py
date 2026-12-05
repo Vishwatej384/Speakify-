@@ -1,12 +1,4 @@
-"""Multilingual local speech recognition engine supporting MLX-Whisper and Faster-Whisper.
-
-Features:
-- Hardware-aware routing (Apple Silicon MLX Metal GPU vs. Faster-Whisper CPU/CUDA)
-- Constrained multilingual language identification using model SOT probabilities + hysteresis
-- Unexpected-script detection (flags/recovers Urdu/Arabic/foreign script hallucinations)
-- Silence hallucination filtering & pathological repetition-loop suppression
-- Always uses task="transcribe" (never silently translates)
-"""
+"""Unified Multilingual Speech Recognizer delegating cleanly to BaseASRBackend adapters."""
 
 from __future__ import annotations
 
@@ -20,6 +12,14 @@ from dataclasses import asdict, dataclass, field
 import numpy as np
 
 from app.config import HardwareProfile, detect_hardware, get_settings
+from app.speech.backends import (
+    MLX_MODEL_MAP,  # noqa: F401
+    BaseASRBackend,
+    FasterWhisperBackend,
+    MLXWhisperBackend,
+    RawASRDecode,
+    WhisperCppBackend,
+)
 from app.speech.language_utils import (
     LanguageHysteresisTracker,
     evaluate_language_certainty,
@@ -28,15 +28,6 @@ from app.speech.language_utils import (
 )
 
 logger = logging.getLogger(__name__)
-
-MLX_MODEL_MAP = {
-    "tiny": "mlx-community/whisper-tiny-mlx",
-    "base": "mlx-community/whisper-base-mlx",
-    "small": "mlx-community/whisper-small-mlx",
-    "medium": "mlx-community/whisper-medium-mlx",
-    "large-v3-turbo": "mlx-community/whisper-large-v3-turbo",
-    "large-v3-turbo-q4": "mlx-community/whisper-large-v3-turbo-q4",
-}
 
 
 @dataclass
@@ -57,6 +48,7 @@ class TranscriptionResult:
     unexpected_script: bool = False
     unexpected_scripts_found: list[str] = field(default_factory=list)
     silence_hallucination_filtered: bool = False
+    fallback_triggered: bool = False
     language_diagnostics: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
@@ -109,7 +101,7 @@ def calibrate_confidence(avg_logprob: float, snr_db: float, no_speech_prob: floa
 
 
 class WhisperEngine:
-    """Thread-safe multilingual speech recognizer with constrained language identification."""
+    """Thread-safe speech recognizer wrapping unified backends with automatic CPU fallback."""
 
     def __init__(
         self,
@@ -124,9 +116,10 @@ class WhisperEngine:
         if req_backend == "auto":
             self.backend = hw.recommended_backend
         elif req_backend == "mlx" and not hw.mlx_available:
-            logger.warning(
-                "MLX requested but unavailable in this runtime; falling back to faster-whisper."
-            )
+            logger.warning("MLX requested but unavailable; falling back to faster-whisper CPU.")
+            self.backend = "faster-whisper"
+        elif req_backend == "whisper.cpp" and not hw.whisper_cpp_available:
+            logger.warning("whisper.cpp requested but unavailable; falling back to faster-whisper CPU.")
             self.backend = "faster-whisper"
         else:
             self.backend = req_backend
@@ -134,17 +127,27 @@ class WhisperEngine:
         self.model_size = model_size or settings.asr_model or hw.recommended_model
         req_compute = compute_type or settings.compute_type
         if req_compute == "auto":
-            if self.backend == "mlx" or hw.cuda_available:
-                self.compute_type = "float16"
+            if self.backend == "mlx" or (self.backend == "faster-whisper" and hw.cuda_available):
+                self.compute_type = hw.recommended_compute_type
             else:
                 self.compute_type = "int8"
         else:
             self.compute_type = req_compute
 
         self._lock = threading.Lock()
-        self._fw_model = None
         self._model_ready = False
         self._last_error: str | None = None
+        self._fallback_triggered = False
+
+        self._cpu_fallback_adapter = FasterWhisperBackend(device="cpu", compute_type="int8")
+        if self.backend == "mlx":
+            self._adapter: BaseASRBackend = MLXWhisperBackend()
+        elif self.backend == "whisper.cpp":
+            self._adapter = WhisperCppBackend()
+        elif hw.cuda_available and req_backend in ("auto", "faster-whisper-cuda", "cuda"):
+            self._adapter = FasterWhisperBackend(device="cuda", compute_type=self.compute_type)
+        else:
+            self._adapter = self._cpu_fallback_adapter
 
     @property
     def is_loaded(self) -> bool:
@@ -154,60 +157,24 @@ class WhisperEngine:
     def last_error(self) -> str | None:
         return self._last_error
 
-    def _ensure_faster_whisper(self) -> None:
-        if self._fw_model is not None:
-            return
-        with self._lock:
-            if self._fw_model is not None:
-                return
-            from faster_whisper import WhisperModel
-
-            device = "cuda" if detect_hardware().cuda_available else "cpu"
-            fw_model_name = (
-                "large-v3-turbo"
-                if self.model_size == "large-v3-turbo-q4"
-                else self.model_size
-            )
-            logger.info(
-                "Loading faster-whisper model=%s device=%s compute_type=%s",
-                fw_model_name,
-                device,
-                self.compute_type,
-            )
-            self._fw_model = WhisperModel(
-                fw_model_name,
-                device=device,
-                compute_type=self.compute_type,
-                cpu_threads=min(8, detect_hardware().cpu_cores_logical),
-            )
-            self._model_ready = True
-
     def warm_up(self) -> dict:
-        """Eagerly load the speech recognition model and return status."""
+        """Eagerly verify/load the active speech backend with silent micro-clip."""
         t0 = time.perf_counter()
         try:
-            if self.backend == "faster-whisper":
-                self._ensure_faster_whisper()
-            else:
-                import mlx_whisper
-
-                repo = MLX_MODEL_MAP.get(
-                    self.model_size, f"mlx-community/whisper-{self.model_size}-mlx"
-                )
-                with self._lock:
-                    mlx_whisper.transcribe(
-                        np.zeros(3200, dtype=np.float32),
-                        path_or_hf_repo=repo,
-                        task="transcribe",
-                        language="en",
-                        condition_on_previous_text=False,
-                    )
-                self._model_ready = True
+            self._decode_with_fallback(
+                np.zeros(3200, dtype=np.float32),
+                language="en",
+                beam_size=1,
+                initial_prompt=None,
+                condition_on_previous=False,
+            )
+            self._model_ready = True
             self._last_error = None
             return {
                 "status": "ready",
                 "backend": self.backend,
                 "model": self.model_size,
+                "fallback_triggered": self._fallback_triggered,
                 "load_ms": round((time.perf_counter() - t0) * 1000, 1),
             }
         except Exception as exc:
@@ -220,37 +187,61 @@ class WhisperEngine:
                 "error": str(exc),
             }
 
+    def _decode_with_fallback(
+        self,
+        audio: np.ndarray,
+        *,
+        language: str | None,
+        beam_size: int,
+        initial_prompt: str | None,
+        condition_on_previous: bool,
+    ) -> RawASRDecode:
+        try:
+            res = self._adapter.decode(
+                audio,
+                model_size=self.model_size,
+                language=language,
+                beam_size=beam_size,
+                initial_prompt=initial_prompt,
+                condition_on_previous=condition_on_previous,
+            )
+            self._model_ready = True
+            if res.fallback_triggered:
+                self._fallback_triggered = True
+                self.backend = res.backend_id
+            return res
+        except Exception as exc:
+            if self._adapter is not self._cpu_fallback_adapter:
+                logger.warning(
+                    "Backend '%s' failed (%s); falling back seamlessly to faster-whisper CPU int8.",
+                    self._adapter.backend_id,
+                    exc,
+                )
+                self._adapter = self._cpu_fallback_adapter
+                self.backend = "faster-whisper"
+                self.compute_type = "int8"
+                self._fallback_triggered = True
+                res = self._cpu_fallback_adapter.decode(
+                    audio,
+                    model_size=self.model_size,
+                    language=language,
+                    beam_size=beam_size,
+                    initial_prompt=initial_prompt,
+                    condition_on_previous=condition_on_previous,
+                )
+                res.fallback_triggered = True
+                self._model_ready = True
+                return res
+            raise
+
     def detect_language_distribution(self, audio: np.ndarray) -> dict[str, float] | None:
-        """Return model-level probability distribution across Whisper languages for an audio buffer."""
+        """Return model-level probability distribution across Whisper languages."""
         if audio.size < 3200:
             return None
-        try:
-            if self.backend == "faster-whisper":
-                self._ensure_faster_whisper()
-                assert self._fw_model is not None
-                _, _, all_probs = self._fw_model.detect_language(audio=audio.astype(np.float32))
-                return {str(code): float(prob) for code, prob in all_probs}
-
-            import mlx.core as mx
-            from mlx_whisper.audio import N_FRAMES, N_SAMPLES, log_mel_spectrogram, pad_or_trim
-            from mlx_whisper.decoding import detect_language as mlx_detect_language
-            from mlx_whisper.transcribe import ModelHolder
-
-            repo = MLX_MODEL_MAP.get(
-                self.model_size, f"mlx-community/whisper-{self.model_size}-mlx"
-            )
-            with self._lock:
-                model = ModelHolder.get_model(repo, mx.float16)
-                mel = log_mel_spectrogram(
-                    audio.astype(np.float32), n_mels=model.dims.n_mels, padding=N_SAMPLES
-                )
-                mel_seg = pad_or_trim(mel, N_FRAMES, axis=-2).astype(mx.float16)
-                _, probs_dict = mlx_detect_language(model, mel_seg)
-                self._model_ready = True
-            return {str(k): float(v) for k, v in probs_dict.items()}
-        except Exception as exc:
-            logger.debug("Language distribution probe failed (%s); falling back.", exc)
-            return None
+        probs = self._adapter.detect_languages(audio, self.model_size)
+        if probs is not None:
+            self._model_ready = True
+        return probs
 
     def transcribe(
         self,
@@ -276,13 +267,12 @@ class WhisperEngine:
             ["en"] if language == "auto" and constraint_mode != "unrestricted" else [eff_primary]
         )
 
-        # Backwards-compatible handling if caller passes language="auto" without explicit constraint_mode
         if language == "auto" and expected_languages is None and constraint_mode == "single":
             eff_mode = "unrestricted"
         else:
             eff_mode = constraint_mode
 
-        if audio.size < 1600:  # < 0.1s
+        if audio.size < 1600:
             return TranscriptionResult(
                 text="",
                 language=eff_primary,
@@ -317,7 +307,7 @@ class WhisperEngine:
             lang_arg = None
             lang_diag = {"mode": "unrestricted", "selected": None}
 
-        result = self._run_decode(
+        result = self._build_result(
             audio,
             lang_arg=lang_arg,
             requested_lang=eff_primary if eff_mode != "unrestricted" else "auto",
@@ -332,15 +322,13 @@ class WhisperEngine:
         )
         result.language_diagnostics = lang_diag
 
-        # Unexpected-script recovery: if Whisper emitted Urdu/Arabic/Cyrillic/etc. outside allowed scripts,
-        # re-decode strictly constrained to primary_language!
         if result.unexpected_script and not result.silence_hallucination_filtered and eff_mode != "unrestricted":
             logger.warning(
                 "Unexpected script(s) %s detected; retrying constrained to primary='%s'.",
                 result.unexpected_scripts_found,
                 eff_primary,
             )
-            retry = self._run_decode(
+            retry = self._build_result(
                 audio,
                 lang_arg=eff_primary,
                 requested_lang=eff_primary,
@@ -360,12 +348,11 @@ class WhisperEngine:
             }
             if retry.text and not retry.unexpected_script:
                 return retry
-            # If even constrained decoding still shows unexpected script, reject or mark strongly uncertain
             result.confidence = round(min(result.confidence, 0.35), 3)
 
         return result
 
-    def _run_decode(
+    def _build_result(
         self,
         audio: np.ndarray,
         *,
@@ -380,100 +367,21 @@ class WhisperEngine:
         rms: float,
         t0: float,
     ) -> TranscriptionResult:
-        if self.backend == "mlx":
-            return self._transcribe_mlx(
-                audio,
-                lang_arg=lang_arg,
-                requested_lang=requested_lang,
-                expected_languages=expected_languages,
-                constraint_mode=constraint_mode,
-                initial_prompt=initial_prompt,
-                snr_db=snr_db,
-                speech_frame_ratio=speech_frame_ratio,
-                rms=rms,
-                t0=t0,
-            )
-        return self._transcribe_faster_whisper(
+        raw = self._decode_with_fallback(
             audio,
-            lang_arg=lang_arg,
-            requested_lang=requested_lang,
-            expected_languages=expected_languages,
-            constraint_mode=constraint_mode,
-            beam_size=beam_size,
-            initial_prompt=initial_prompt,
-            snr_db=snr_db,
-            speech_frame_ratio=speech_frame_ratio,
-            rms=rms,
-            t0=t0,
-        )
-
-    def _transcribe_faster_whisper(
-        self,
-        audio: np.ndarray,
-        *,
-        lang_arg: str | None,
-        requested_lang: str,
-        expected_languages: list[str],
-        constraint_mode: str,
-        beam_size: int,
-        initial_prompt: str | None,
-        snr_db: float,
-        speech_frame_ratio: float,
-        rms: float,
-        t0: float,
-    ) -> TranscriptionResult:
-        self._ensure_faster_whisper()
-        assert self._fw_model is not None
-
-        segments_iter, info = self._fw_model.transcribe(
-            audio.astype(np.float32),
-            task="transcribe",
             language=lang_arg,
             beam_size=beam_size,
-            word_timestamps=True,
-            vad_filter=False,
-            condition_on_previous_text=(constraint_mode == "single"),
-            compression_ratio_threshold=2.2,
-            log_prob_threshold=-1.0,
-            no_speech_threshold=0.6,
-            repetition_penalty=1.1,
-            no_repeat_ngram_size=3,
             initial_prompt=initial_prompt,
+            condition_on_previous=(constraint_mode == "single"),
         )
-
-        texts: list[str] = []
-        words_out: list[dict] = []
-        logprobs: list[float] = []
-        no_speech_probs: list[float] = []
-
-        for seg in segments_iter:
-            seg_text = seg.text.strip()
-            if seg_text:
-                texts.append(seg_text)
-            logprobs.append(float(getattr(seg, "avg_logprob", -0.5)))
-            no_speech_probs.append(float(getattr(seg, "no_speech_prob", 0.0)))
-            if getattr(seg, "words", None):
-                for w in seg.words:
-                    words_out.append(
-                        {
-                            "word": w.word,
-                            "start": round(float(w.start), 3),
-                            "end": round(float(w.end), 3),
-                            "probability": round(float(w.probability), 3),
-                        }
-                    )
-
-        full_text = " ".join(texts).strip()
-        full_text, had_loop = _collapse_repetition_loops(full_text)
-        mean_logprob = sum(logprobs) / len(logprobs) if logprobs else -1.5
-        mean_no_speech = sum(no_speech_probs) / len(no_speech_probs) if no_speech_probs else 0.2
+        full_text, had_loop = _collapse_repetition_loops(raw.text)
 
         if is_silence_hallucination(
             full_text,
             speech_frame_ratio=speech_frame_ratio,
             rms=rms,
-            avg_logprob=mean_logprob,
-            no_speech_prob=mean_no_speech,
+            avg_logprob=raw.avg_logprob,
+            no_speech_prob=raw.no_speech_prob,
         ):
             return TranscriptionResult(
                 text="",
@@ -485,26 +393,25 @@ class WhisperEngine:
                 words=[],
                 entities=[],
                 inference_ms=round((time.perf_counter() - t0) * 1000.0, 2),
-                backend_used="faster-whisper",
-                model_used=self.model_size,
+                backend_used=raw.backend_id,
+                model_used=raw.model_id,
                 silence_hallucination_filtered=True,
+                fallback_triggered=raw.fallback_triggered,
             )
 
-        confidence = calibrate_confidence(mean_logprob, snr_db, mean_no_speech)
+        confidence = calibrate_confidence(raw.avg_logprob, snr_db, raw.no_speech_prob)
         if had_loop:
             confidence = round(min(confidence, 0.45), 3)
 
-        raw_lang = getattr(info, "language", None) or lang_arg or "en"
-        raw_lang_prob = float(getattr(info, "language_probability", 0.7))
         resolved_lang, lang_conf, lang_uncertain, code_switched, unexp = evaluate_language_certainty(
             full_text,
-            raw_lang,
-            raw_lang_prob,
+            raw.detected_language,
+            raw.language_probability,
             requested_lang,
             expected_languages=expected_languages,
             constraint_mode=constraint_mode,
         )
-        entities = extract_critical_entities(full_text, words_out, confidence)
+        entities = extract_critical_entities(full_text, raw.words, confidence)
         inference_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
         return TranscriptionResult(
@@ -514,121 +421,14 @@ class WhisperEngine:
             language_uncertain=lang_uncertain,
             code_switched=code_switched,
             confidence=confidence,
-            words=words_out,
+            words=raw.words,
             entities=entities,
             inference_ms=inference_ms,
-            backend_used="faster-whisper",
-            model_used=self.model_size,
+            backend_used=raw.backend_id,
+            model_used=raw.model_id,
             unexpected_script=bool(unexp["unexpected"]),
             unexpected_scripts_found=list(unexp["unexpected_scripts"]),
-        )
-
-    def _transcribe_mlx(
-        self,
-        audio: np.ndarray,
-        *,
-        lang_arg: str | None,
-        requested_lang: str,
-        expected_languages: list[str],
-        constraint_mode: str,
-        initial_prompt: str | None,
-        snr_db: float,
-        speech_frame_ratio: float,
-        rms: float,
-        t0: float,
-    ) -> TranscriptionResult:
-        import mlx_whisper
-
-        repo = MLX_MODEL_MAP.get(self.model_size, f"mlx-community/whisper-{self.model_size}-mlx")
-        with self._lock:
-            result = mlx_whisper.transcribe(
-                audio.astype(np.float32),
-                path_or_hf_repo=repo,
-                task="transcribe",
-                language=lang_arg,
-                word_timestamps=True,
-                condition_on_previous_text=(constraint_mode == "single"),
-                compression_ratio_threshold=2.2,
-                logprob_threshold=-1.0,
-                no_speech_threshold=0.6,
-                initial_prompt=initial_prompt,
-            )
-            self._model_ready = True
-
-        full_text = str(result.get("text", "")).strip()
-        full_text, had_loop = _collapse_repetition_loops(full_text)
-        segs = result.get("segments", []) or []
-        words_out: list[dict] = []
-        logprobs: list[float] = []
-        no_speech_probs: list[float] = []
-
-        for seg in segs:
-            logprobs.append(float(seg.get("avg_logprob", -0.5)))
-            no_speech_probs.append(float(seg.get("no_speech_prob", 0.0)))
-            for w in seg.get("words", []) or []:
-                words_out.append(
-                    {
-                        "word": w.get("word", ""),
-                        "start": round(float(w.get("start", 0.0)), 3),
-                        "end": round(float(w.get("end", 0.0)), 3),
-                        "probability": round(float(w.get("probability", 0.7)), 3),
-                    }
-                )
-
-        mean_logprob = sum(logprobs) / len(logprobs) if logprobs else -0.6
-        mean_no_speech = sum(no_speech_probs) / len(no_speech_probs) if no_speech_probs else 0.1
-
-        if is_silence_hallucination(
-            full_text,
-            speech_frame_ratio=speech_frame_ratio,
-            rms=rms,
-            avg_logprob=mean_logprob,
-            no_speech_prob=mean_no_speech,
-        ):
-            return TranscriptionResult(
-                text="",
-                language=lang_arg or "en",
-                language_confidence=0.0,
-                language_uncertain=False,
-                code_switched=False,
-                confidence=0.0,
-                words=[],
-                entities=[],
-                inference_ms=round((time.perf_counter() - t0) * 1000.0, 2),
-                backend_used="mlx",
-                model_used=self.model_size,
-                silence_hallucination_filtered=True,
-            )
-
-        confidence = calibrate_confidence(mean_logprob, snr_db, mean_no_speech)
-        if had_loop:
-            confidence = round(min(confidence, 0.45), 3)
-        raw_lang = str(result.get("language", lang_arg or "en"))
-        resolved_lang, lang_conf, lang_uncertain, code_switched, unexp = evaluate_language_certainty(
-            full_text,
-            raw_lang,
-            0.88 if lang_arg else (0.82 if full_text else 0.3),
-            requested_lang,
-            expected_languages=expected_languages,
-            constraint_mode=constraint_mode,
-        )
-        entities = extract_critical_entities(full_text, words_out, confidence)
-        inference_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-
-        return TranscriptionResult(
-            text=full_text,
-            language=resolved_lang,
-            language_confidence=lang_conf,
-            language_uncertain=lang_uncertain,
-            code_switched=code_switched,
-            confidence=confidence,
-            words=words_out,
-            entities=entities,
-            inference_ms=inference_ms,
-            backend_used="mlx",
-            model_used=self.model_size,
-            unexpected_script=bool(unexp["unexpected"]),
-            unexpected_scripts_found=list(unexp["unexpected_scripts"]),
+            fallback_triggered=raw.fallback_triggered,
         )
 
 
